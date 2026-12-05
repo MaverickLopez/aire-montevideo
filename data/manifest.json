@@ -1,0 +1,79 @@
+{
+  "cutoff": "2026-12-05",
+  "fallback_base_url": "https://github.com/MaverickLopez/aire-montevideo/releases/download/snapshot-2026-12-05/",
+  "package_id": "intendencia-montevideo-datos-por-estacion-pm-2-5",
+  "resources": [
+    {
+      "filename": "pm_2_5_01_2024_04_2024.csv",
+      "id": "331d6142-dbd3-40e0-bb0d-d44b411aac3e",
+      "name": "PM 2.5 01-2024 - 04-2024",
+      "sha256": "435dafffe94cdef63b5e86b0d6876601b2b12835752ea2ae848a026d14eaf2de",
+      "size_bytes": 25026220,
+      "url": "https://ckan-data.montevideo.gub.uy/dataset/b9904d06-d466-4a2a-b582-ec01c6700a3c/resource/331d6142-dbd3-40e0-bb0d-d44b411aac3e/download/pm_2_5_01_2024_04_2024.csv"
+    },
+    {
+      "filename": "pm_2_5_05_2024_08_2024.csv",
+      "id": "26cfdc3e-355f-4315-9d1e-2fc33949a9b9",
+      "name": "PM 2.5 05-2024 - 08-2024",
+      "sha256": "3f758abb1bdf5a52bbd2e9d050669311bbb62f2fb69fc9c93f7ecb80992a2a6a",
+      "size_bytes": 25679411,
+      "url": "https://ckan-data.montevideo.gub.uy/dataset/b9904d06-d466-4a2a-b582-ec01c6700a3c/resource/26cfdc3e-355f-4315-9d1e-2fc33949a9b9/download/pm_2_5_05_2024_08_2024.csv"
+    },
+    {
+      "filename": "pm_2_5_09_2024_12_2024.csv",
+      "id": "6b6ab007-766d-4f04-918a-a9f12e8d19b3",
+      "name": "PM 2.5 09-2024 - 12-2024",
+      "sha256": "f15651c2a4f3bce5d3860f84107271564eb1eeabff29bd2e0da850a7a9c33ca5",
+      "size_bytes": 23403629,
+      "url": "https://ckan-data.montevideo.gub.uy/dataset/b9904d06-d466-4a2a-b582-ec01c6700a3c/resource/6b6ab007-766d-4f04-918a-a9f12e8d19b3/download/pm_2_5_09_2024_12_2024.csv"
+    },
+    {
+      "filename": "pm_2_5_01_2025_04_2025.csv",
+      "id": "ccd31722-3c86-4eb3-83b9-1ca104283a86",
+      "name": "PM 2.5 01-2025 - 04-2025",
+      "sha256": "4335a6308a1726880b305077b4595fa63c483786253a30a384d30a0ef5823964",
+      "size_bytes": 24606534,
+      "url": "https://ckan-data.montevideo.gub.uy/dataset/b9904d06-d466-4a2a-b582-ec01c6700a3c/resource/ccd31722-3c86-4eb3-83b9-1ca104283a86/download/pm_2_5_01_2025_04_2025.csv"
+    },
+    {
+      "filename": "pm_2_5_05_2025_08_2025.csv",
+      "id": "2dc85f2f-3b5b-45ac-a7e0-6dba9534c63a",
+      "name": "PM 2.5 05-2025 - 08-2025",
+      "sha256": "0c1dddea2eda905c8147c2a2e692ec81c1e4be7d826477aa0e2ca9c8146c4367",
+      "size_bytes": 17080344,
+      "url": "https://ckan-data.montevideo.gub.uy/dataset/b9904d06-d466-4a2a-b582-ec01c6700a3c/resource/2dc85f2f-3b5b-45ac-a7e0-6dba9534c63a/download/pm_2_5_05_2025_08_2025.csv"
+    },
+    {
+      "filename": "pm_2_5_09_2025_12_2025.csv",
+      "id": "03511db5-bbab-4b73-90a6-19fb94a91f7b",
+      "name": "PM 2.5 09-2025 - 12-2025",
+      "sha256": "311cf088f2dfe6fb1cc143767d6364f4cd1dd3181a024b7ad601e27b26a7aff8",
+      "size_bytes": 15547031,
+      "url": "https://ckan-data.montevideo.gub.uy/dataset/b9904d06-d466-4a2a-b582-ec01c6700a3c/resource/03511db5-bbab-4b73-90a6-19fb94a91f7b/download/pm_2_5_09_2025_12_2025.csv"
+    },
+    {
+      "filename": "pm_2_5_01_2026_04_2026.csv",
+      "id": "7185c3a9-61cb-4430-8b1f-1a481c0cdf17",
+      "name": "PM 2.5 01-2026 - 04-2026",
+      "sha256": "aed1c2f36307df94bd7ae208b398b4076b6c3a5bf8e6148c4aa016409f3fbd1d",
+      "size_bytes": 15417523,
+      "url": "https://ckan-data.montevideo.gub.uy/dataset/b9904d06-d466-4a2a-b582-ec01c6700a3c/resource/7185c3a9-61cb-4430-8b1f-1a481c0cdf17/download/pm_2_5_01_2026_04_2026.csv"
+    },
+    {
+      "filename": "pm_2_5_05_2026_08_2026.csv",
+      "id": "4d38eb96-6d1d-4c75-b4cf-5e771086d950",
+      "name": "PM 2.5 05-2026 - 08-2026",
+      "sha256": "a663cbba715070bc88026295c89064b54bbee949fc4ddcbafa9b365fd43345bb",
+      "size_bytes": 14308937,
+      "url": "https://ckan-data.montevideo.gub.uy/dataset/b9904d06-d466-4a2a-b582-ec01c6700a3c/resource/4d38eb96-6d1d-4c75-b4cf-5e771086d950/download/pm_2_5_05_2026_08_2026.csv"
+    },
+    {
+      "filename": "pm_2_5_09_2026_12_2026.csv",
+      "id": "d66bb0f6-5c34-420e-b1cd-76167a4d6b90",
+      "name": "PM 2.5 09-2026 - 12-2026",
+      "sha256": "6d064e8f57b00bcf71ef7e309ab2759db6c5b2b49686e77aa9d25fcec07e626d",
+      "size_bytes": 11199511,
+      "url": "https://ckan-data.montevideo.gub.uy/dataset/b9904d06-d466-4a2a-b582-ec01c6700a3c/resource/d66bb0f6-5c34-420e-b1cd-76167a4d6b90/download/pm_2_5_09_2026_12_2026.csv"
+    }
+  ]
+}
