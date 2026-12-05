@@ -1,0 +1,32 @@
+[project]
+name = "aire-montevideo"
+version = "0.1.0"
+requires-python = ">=3.14"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "ANN", "SIM", "C90", "PLR0915"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ANN"]
+
+[tool.mypy]
+strict = true
+python_version = "3.14"
+files = ["src"]
+mypy_path = "src"
+
+# dbt does not ship type information.
+[[tool.mypy.overrides]]
+module = ["dbt.*"]
+ignore_missing_imports = true

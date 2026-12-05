@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+data/raw/
+data/*.duckdb*
+dbt/target/
+dbt/logs/
+dbt/.user.yml
+report/_site/
+report/.quarto/
+report/*_files/
