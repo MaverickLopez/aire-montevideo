@@ -219,19 +219,22 @@ Rules applied (defined in the dbt project; values read from `dbt/dbt_project.yml
 
 ## Days above the WHO 24-hour guideline
 
-Valid days whose mean is above `{python} fmt_value(WHO_24H)` µg/m³ (`{python} md_link("WHO 2021", WHO_URL)`). Bar labels show exceedance days of valid days. `{python} PARTIAL_YEARS[0]` is partial and shown on its own.
+Valid days whose mean is above `{python} fmt_value(WHO_24H)` µg/m³ (`{python} md_link("WHO 2021", WHO_URL)`). Bar labels show exceedance days of valid days. `{python} PARTIAL_YEARS[0]` is partial and shown on its own, with lighter bars. Station-years without any valid day are left out of the chart and tables.
 
 ```{python}
 #| label: exceedance-bars
 years = COMPLETE_YEARS + PARTIAL_YEARS
 fig = make_subplots(rows=1, cols=len(years), shared_yaxes=True, horizontal_spacing=0.04,
-                    subplot_titles=[str(y) if y in COMPLETE_YEARS else f"{y} (partial)" for y in years])
+                    subplot_titles=[str(y) if y in COMPLETE_YEARS
+                                    else f"{y} (partial, to {LAST_DATE.day} {LAST_DATE:%b})" for y in years])
 for i, y in enumerate(years, start=1):
     d = station_year[(station_year["year"] == y) & station_year["station_name"].isin(DATA_STATIONS)]
     d = d[d["n_valid_days"] > 0]
     fig.add_bar(
         x=d["station_name"], y=d["n_exceedance_days"],
-        marker={"color": [COLOR[s] for s in d["station_name"]], "cornerradius": 4},
+        # Partial year: same station hue, lighter fill, so it reads apart from complete years.
+        marker={"color": [COLOR[s] for s in d["station_name"]], "cornerradius": 4,
+                "opacity": 1 if y in COMPLETE_YEARS else 0.45},
         text=[f"{e} of {v}" for e, v in zip(d["n_exceedance_days"], d["n_valid_days"], strict=True)],
         textposition="outside", textfont={"color": INK_2, "size": 12}, cliponaxis=False,
         constraintext="none",
@@ -241,14 +244,15 @@ for i, y in enumerate(years, start=1):
         showlegend=False, row=1, col=i,
     )
 fig.update_layout(bargap=0.35)
-fig.update_yaxes(title_text="Days above the WHO guideline", row=1, col=1)
+fig.update_yaxes(title_text="Valid days above the WHO guideline (days)", row=1, col=1)
+fig.update_yaxes(rangemode="tozero")
 fig.update_xaxes(showgrid=False)
 style(fig, height=420).show()
 ```
 
 ```{python}
 #| label: exceedance-table
-et = station_year[station_year["station_name"].isin(DATA_STATIONS)].copy()
+et = station_year[station_year["station_name"].isin(DATA_STATIONS) & (station_year["n_valid_days"] > 0)].copy()
 et = et.assign(
     Year=et["year"].map(year_label),
     Days=et["n_days"].map(fmt_int),
@@ -269,6 +273,8 @@ table(et)
 ```{python}
 #| label: sensitivity-table
 s = sens[sens["station_name"].isin(DATA_STATIONS)].copy()
+# Drop station-years with no valid day at any threshold (nothing to compare).
+s = s[s.groupby(["station_name", "year"])["n_valid_days"].transform("max") > 0]
 s["cell"] = s["n_exceedance_days"].map(fmt_int) + " / " + s["n_valid_days"].map(fmt_int)
 s["Year"] = s["year"].map(year_label)
 sp = s.pivot(index=["station_name", "year", "Year"], columns="threshold_pct", values="cell").reset_index()
@@ -441,7 +447,7 @@ peak_text = join_and([
 ])
 ```
 
-Averaged over all weekdays, the highest hourly mean is at `{python} peak_text`. Possible explanations, such as evening traffic or residential heating, are **hypotheses**: this report does not test them.
+Averaged over all days of the week, the highest hourly mean is at `{python} peak_text`. Possible explanations, such as evening traffic or residential heating, are **hypotheses**: this report does not test them.
 
 ## Limitations and source
 
