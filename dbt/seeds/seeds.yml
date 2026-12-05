@@ -1,0 +1,45 @@
+version: 2
+
+seeds:
+  - name: air_quality_guidelines
+    description: >
+      Air quality guideline values per authority, pollutant and averaging period.
+      Rows for national standards are added later; "exceeds" always means strictly greater.
+    columns:
+      - name: guideline_id
+        description: Stable key, for example who_2021_24h.
+        data_tests: [not_null, unique]
+      - name: authority
+        description: Issuing body.
+      - name: pollutant
+        description: Pollutant the value applies to.
+      - name: averaging_period
+        description: "24h (daily mean) or annual (annual mean)."
+      - name: value_ugm3
+        description: Guideline value in micrograms per cubic metre.
+        data_tests: [not_null]
+      - name: source_citation
+        description: Document the value comes from.
+      - name: source_url
+        description: Where the document can be read.
+
+  - name: coverage_thresholds
+    description: Coverage thresholds (percent) used in the sensitivity analysis of valid hours and days.
+    columns:
+      - name: threshold_pct
+        description: Minimum share of expected data, in percent.
+        data_tests: [not_null, unique]
+
+  - name: station_cadence
+    description: >
+      Reading interval of each station. Used to compute how many readings an hour should
+      contain. A new station must be added here before its data is accepted.
+    columns:
+      - name: station_name
+        description: Station name exactly as in the raw data.
+        data_tests: [not_null, unique]
+      - name: reading_interval_seconds
+        description: Median gap between consecutive readings, in seconds.
+        data_tests: [not_null]
+      - name: source
+        description: How the interval was determined.

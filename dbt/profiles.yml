@@ -1,0 +1,6 @@
+aire:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('AIRE_DUCKDB_PATH') }}"

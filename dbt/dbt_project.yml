@@ -1,0 +1,49 @@
+name: aire
+version: "1.0.0"
+config-version: 2
+profile: aire
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+target-path: "target"
+clean-targets: ["target"]
+
+# Aggregation-validity sources (checked 2026-12-05):
+# - Directive 2008/50/EC, Annex XI, Section A "Criteria": one-hour values need 75 %
+#   (i.e. 45 minutes) of valid data; 24-hour values need 75 % of the hourly averages
+#   (i.e. at least 18 hourly values).
+# - Directive (EU) 2024/2881, Annex V, Point C "Criteria for aggregation of data for
+#   ambient air quality assessment": same 75 % (45 minutes) for 1-hour means and
+#   75 % of the 1-hour means (at least 18 hourly values) for 24-hour means.
+# - 40 CFR Part 50, Appendix N: Section 3.0(c) a 24-hour average is valid if at least
+#   75 percent of the hourly averages (18 of 24) are available; Section 4.1(b) a year
+#   meets completeness when the quarterly data capture rates are at least 75 percent.
+# This project applies the 75 % principle to the readings each station is expected to
+# produce in an hour (seed station_cadence), not to a fixed 45 minutes.
+vars:
+  pm25_min_valid: 0          # lowest plausible PM2.5 reading, ug/m3 (inclusive)
+  pm25_max_valid: 1000       # highest plausible PM2.5 reading, ug/m3 (inclusive)
+  spike_min_value: 250       # a reading must exceed this to be a spike candidate
+  spike_ratio: 5             # ...and exceed this multiple of the station-hour median
+  coverage_pct: 75           # hour validity: share of the expected readings (EU 2008/50/EC Annex XI A; 2024/2881 Annex V C)
+  annual_min_valid_days_pct: 75  # year validity: share of valid days (cf. 40 CFR 50 App. N 4.1(b), 75 % per quarter)
+
+models:
+  aire:
+    staging:
+      +materialized: view
+      stg_pm25_minute:
+        +materialized: table
+
+seeds:
+  aire:
+    air_quality_guidelines:
+      +column_types:
+        value_ugm3: double
+    coverage_thresholds:
+      +column_types:
+        threshold_pct: integer
+    station_cadence:
+      +column_types:
+        reading_interval_seconds: integer

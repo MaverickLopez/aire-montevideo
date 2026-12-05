@@ -1,0 +1,9 @@
+version: 2
+
+sources:
+  - name: raw
+    schema: raw
+    description: Raw CSV rows loaded by aire.load.load_raw; every column is VARCHAR.
+    tables:
+      - name: pm25_minute
+        description: One row per CSV row from the Intendencia de Montevideo PM2.5 stations.

@@ -1,0 +1,3 @@
+guideline_id,authority,pollutant,averaging_period,value_ugm3,source_citation,source_url
+who_2021_24h,WHO,PM2.5,24h,15,WHO global air quality guidelines (2021),https://www.who.int/publications/i/item/9789240034228
+who_2021_annual,WHO,PM2.5,annual,5,WHO global air quality guidelines (2021),https://www.who.int/publications/i/item/9789240034228

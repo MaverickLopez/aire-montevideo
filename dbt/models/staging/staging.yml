@@ -1,0 +1,99 @@
+version: 2
+
+models:
+  - name: stg_pm25_readings
+    description: >
+      One row per raw CSV row, typed and flagged. Nothing is dropped or filled.
+      Timestamps are local Uruguay time (America/Montevideo, UTC-3, no daylight saving
+      since 2015) stored as TIMESTAMP without a zone. Spikes are not flagged here because
+      they need the station-hour median; that happens downstream.
+    columns:
+      - name: station_name
+        description: Station name with surrounding whitespace removed.
+        data_tests: [not_null]
+      - name: measured_at
+        description: Reading time as reported, local Uruguay time (UTC-3), no time zone attached.
+      - name: measured_minute
+        description: measured_at truncated to the minute; the key used to remove duplicate readings.
+        data_tests: [not_null]
+      - name: pm25_raw
+        description: Original pm2_5 text, NULL when the field was empty.
+      - name: pm25
+        description: >
+          PM2.5 in ug/m3. NULL when the field is empty, not numeric, or outside
+          [pm25_min_valid, pm25_max_valid].
+      - name: longitude
+        description: Station longitude in decimal degrees.
+      - name: latitude
+        description: Station latitude in decimal degrees.
+      - name: source_file
+        description: Base name of the CSV file the row came from.
+      - name: is_missing
+        description: True when pm2_5 is NULL or empty.
+      - name: is_unparseable
+        description: True when pm2_5 is present but is not a number.
+      - name: is_out_of_range
+        description: True when pm2_5 is a number outside [pm25_min_valid, pm25_max_valid].
+
+  - name: stg_pm25_minute
+    description: >
+      One row per station and minute. Duplicate readings of the same minute (identical
+      copies, or the two readings Museo Romantico sometimes takes within one minute) are
+      collapsed: pm25 is the mean of the in-range values of that minute, NULL when there is none.
+      Timestamps are local Uruguay time (America/Montevideo, UTC-3, no daylight saving).
+    columns:
+      - name: station_name
+        description: Station name; must exist in the station_cadence seed.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('station_cadence')
+                field: station_name
+              config:
+                severity: error
+      - name: measured_minute
+        description: Minute of the reading, local Uruguay time (UTC-3), no time zone attached.
+        data_tests: [not_null]
+      - name: pm25
+        description: Mean of the in-range PM2.5 values of the minute in ug/m3; NULL when there is none.
+      - name: n_raw_rows
+        description: Number of raw rows that fell in this station-minute.
+      - name: has_conflicting_values
+        description: True when the minute holds more than one distinct in-range value.
+
+unit_tests:
+  - name: readings_parse_and_flag
+    model: stg_pm25_readings
+    given:
+      - input: source('raw', 'pm25_minute')
+        rows:
+          - {fecha: "2024-01-01 00:00:00", pm2_5: "12", estacion: "Tres Cruces", longitud: "-56.1", latitud: "-34.8", source_file: "a.csv"}
+          - {fecha: "2024-01-01 00:01:00", pm2_5: "", estacion: "Tres Cruces", longitud: "-56.1", latitud: "-34.8", source_file: "a.csv"}
+          - {fecha: "2024-01-01 00:02:00", pm2_5: null, estacion: "Tres Cruces", longitud: "-56.1", latitud: "-34.8", source_file: "a.csv"}
+          - {fecha: "2024-01-01 00:03:00", pm2_5: "abc", estacion: "Tres Cruces", longitud: "-56.1", latitud: "-34.8", source_file: "a.csv"}
+          - {fecha: "2024-01-01 00:04:00", pm2_5: "-3", estacion: "Tres Cruces", longitud: "-56.1", latitud: "-34.8", source_file: "a.csv"}
+          - {fecha: "2024-01-01 00:05:00", pm2_5: "1500", estacion: "Tres Cruces", longitud: "-56.1", latitud: "-34.8", source_file: "a.csv"}
+          - {fecha: "2024-01-01 00:06:00", pm2_5: "12", estacion: " Tres Cruces ", longitud: "-56.1", latitud: "-34.8", source_file: "a.csv"}
+    expect:
+      rows:
+        - {station_name: "Tres Cruces", measured_minute: "2024-01-01 00:00:00", pm25: 12, is_missing: false, is_unparseable: false, is_out_of_range: false}
+        - {station_name: "Tres Cruces", measured_minute: "2024-01-01 00:01:00", pm25: null, is_missing: true, is_unparseable: false, is_out_of_range: false}
+        - {station_name: "Tres Cruces", measured_minute: "2024-01-01 00:02:00", pm25: null, is_missing: true, is_unparseable: false, is_out_of_range: false}
+        - {station_name: "Tres Cruces", measured_minute: "2024-01-01 00:03:00", pm25: null, is_missing: false, is_unparseable: true, is_out_of_range: false}
+        - {station_name: "Tres Cruces", measured_minute: "2024-01-01 00:04:00", pm25: null, is_missing: false, is_unparseable: false, is_out_of_range: true}
+        - {station_name: "Tres Cruces", measured_minute: "2024-01-01 00:05:00", pm25: null, is_missing: false, is_unparseable: false, is_out_of_range: true}
+        - {station_name: "Tres Cruces", measured_minute: "2024-01-01 00:06:00", pm25: 12, is_missing: false, is_unparseable: false, is_out_of_range: false}
+
+  - name: minute_dedup_averages_valid_values
+    model: stg_pm25_minute
+    given:
+      - input: ref('stg_pm25_readings')
+        rows:
+          - {station_name: "Tres Cruces", measured_minute: "2024-01-01 10:05:00", pm25: 10}
+          - {station_name: "Tres Cruces", measured_minute: "2024-01-01 10:05:00", pm25: 20}
+          - {station_name: "Tres Cruces", measured_minute: "2024-01-01 10:06:00", pm25: null}
+    expect:
+      rows:
+        - {station_name: "Tres Cruces", measured_minute: "2024-01-01 10:05:00", pm25: 15.0, n_raw_rows: 2, has_conflicting_values: true}
+        - {station_name: "Tres Cruces", measured_minute: "2024-01-01 10:06:00", pm25: null, n_raw_rows: 1, has_conflicting_values: false}

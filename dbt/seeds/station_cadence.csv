@@ -1,0 +1,5 @@
+station_name,reading_interval_seconds,source
+Colón,60,"median gap between readings, docs/data-profile.md (snapshot 2026-12-05)"
+Curva de Maroñas,60,"median gap between readings, docs/data-profile.md (snapshot 2026-12-05)"
+Museo Romántico,120,"median gap between readings, docs/data-profile.md (snapshot 2026-12-05)"
+Tres Cruces,60,"median gap between readings, docs/data-profile.md (snapshot 2026-12-05)"
