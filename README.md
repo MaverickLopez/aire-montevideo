@@ -4,7 +4,7 @@ How many days a year does PM2.5 in Montevideo exceed the WHO guideline, at which
 
 A reproducible pipeline (Python, DuckDB, dbt, Quarto) that downloads a fixed snapshot of the city's open PM2.5 data, checks it, builds documented tables and renders a report.
 
-**Report:** https://mavericklopez.github.io/aire-montevideo/ (live once the report is published to GitHub Pages)
+**Report:** https://mavericklopez.github.io/aire-montevideo/
 
 ## Results
 
