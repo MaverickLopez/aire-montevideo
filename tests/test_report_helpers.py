@@ -47,3 +47,19 @@ def test_dbt_var_reads_numeric_var(tmp_path: Path):
     )
     assert dbt_var("spike_ratio", project) == 5
     assert dbt_var("coverage_pct", project) == 75
+
+
+def test_figure_html_loads_plotly_once_and_never_mathjax():
+    import plotly.graph_objects as go
+
+    from report._helpers import figure_html
+
+    fig = go.Figure(go.Bar(x=["a"], y=[1]))
+    first = figure_html(fig, load_plotly=True)
+    later = figure_html(fig, load_plotly=False)
+
+    assert first.count("cdn.plot.ly/plotly-") == 1
+    assert "cdn.plot.ly" not in later
+    assert "mathjax/" not in first.lower() and "mathjax/" not in later.lower()  # no MathJax script
+    assert "require" not in first and "require" not in later
+    assert "<html" not in first  # a fragment, not a full page

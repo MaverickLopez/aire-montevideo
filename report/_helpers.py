@@ -6,6 +6,7 @@ from pathlib import Path
 
 import duckdb
 import pandas as pd
+import plotly.graph_objects as go
 
 from aire.paths import DB_PATH, DBT_DIR
 
@@ -31,6 +32,20 @@ def dbt_var(name: str, project_file: Path = DBT_DIR / "dbt_project.yml") -> floa
         raise KeyError(msg)
     value = float(match.group(1))
     return int(value) if value.is_integer() else value
+
+
+def figure_html(fig: go.Figure, *, load_plotly: bool) -> str:
+    """HTML fragment for ``fig``: loads plotly.js from the CDN only when asked, never MathJax.
+
+    Plotly's notebook output repeats plotly.js, MathJax and a RequireJS loader for every
+    figure, which fills the browser console with errors; embedding fragments avoids that.
+    """
+    return fig.to_html(
+        full_html=False,
+        include_plotlyjs="cdn" if load_plotly else False,
+        include_mathjax=False,
+        config={"responsive": True},
+    )
 
 
 def fmt_int(n: int) -> str:
