@@ -40,8 +40,8 @@ def run_dbt(db_path: Path, args: list[str]) -> None:
     print(f"dbt {' '.join(args)}...")
     cmd = [
         sys.executable,
-        "-m",
-        "dbt.cli.main",
+        "-c",
+        "from dbt.cli.main import cli; cli()",
         *args,
         "--project-dir",
         str(DBT_DIR),
