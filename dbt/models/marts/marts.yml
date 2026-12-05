@@ -197,8 +197,9 @@ models:
         description: Days of the month with is_valid_day true (from mart_daily_station).
       - name: pct_valid_hours
         description: >
-          Valid hours (int_pm25_hourly.is_valid_hour) / (days in the calendar month * 24), as a
-          fraction in [0, 1].
+          Valid hours (int_pm25_hourly.is_valid_hour) / (n_days * 24), as a fraction in [0, 1].
+          n_days counts only the dates of the month inside the dataset's date range, so a partial
+          first or last month is measured against the days actually covered by the data.
 
   - name: mart_hourly_profile
     description: >
@@ -355,3 +356,27 @@ unit_tests:
       rows:
         - {station_name: "Tres Cruces", month: "2024-01-01", n_days: 31, n_valid_days: 31, pct_valid_hours: 0.5}
         - {station_name: "Tres Cruces", month: "2024-02-01", n_days: 1, n_valid_days: 1, pct_valid_hours: 0}
+
+  - name: month_coverage_partial_last_month
+    description: >
+      The data ends on 2026-12-03, so December has 3 in-range days: 72 valid hours give pct_valid_hours 1,
+      not 72 / 744. A station without data in the range still shows 0.
+    model: mart_station_month_coverage
+    given:
+      - input: ref('mart_daily_station')
+        format: sql
+        rows: |
+          select s as station_name, d::date as date, s = 'Tres Cruces' as is_valid_day
+          from range(timestamp '2026-12-01', timestamp '2026-12-04', interval 1 day) t(d)
+          cross join (values ('Tres Cruces'), ('Colon')) v(s)
+      - input: ref('int_pm25_hourly')
+        format: sql
+        rows: |
+          select 'Tres Cruces' as station_name,
+                 timestamp '2026-12-01 00:00:00' + to_hours(i::integer) as hour_start,
+                 true as is_valid_hour
+          from range(0, 72) t(i)
+    expect:
+      rows:
+        - {station_name: "Colon", month: "2026-12-01", n_days: 3, n_valid_days: 0, pct_valid_hours: 0}
+        - {station_name: "Tres Cruces", month: "2026-12-01", n_days: 3, n_valid_days: 3, pct_valid_hours: 1}

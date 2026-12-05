@@ -1,5 +1,6 @@
 -- Coverage per station and calendar month over the global data range (like the daily calendar),
--- so months without data show 0. pct_valid_hours is a fraction: valid hours / (days in month * 24).
+-- so months without data show 0. pct_valid_hours is a fraction: valid hours / (in-range days of the month * 24),
+-- so a partial first or last month of the dataset is not diluted by dates that are outside the data.
 with daily as (
     select station_name, date, is_valid_day
     from {{ ref('mart_daily_station') }}
@@ -44,7 +45,7 @@ select
     coalesce(day_counts.n_days, 0) as n_days,
     coalesce(day_counts.n_valid_days, 0) as n_valid_days,
     coalesce(hour_counts.n_valid_hours, 0)
-        / (datediff('day', months.month, months.month + interval 1 month) * 24) as pct_valid_hours
+        / (day_counts.n_days * 24) as pct_valid_hours
 from stations
 cross join months
 left join day_counts

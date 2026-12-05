@@ -351,13 +351,13 @@ unit_tests:
 
   - name: year_partial_flag
     description: >
-      With the last data hour on 2026-12-05, 2024 and 2025 are complete years and 2026 is not.
+      With data from 2024-01-01 to 2026-12-05, 2024 and 2025 are complete years and 2026 is not.
       Every date of the range is checked.
     model: int_daily_by_threshold
     given:
       - input: ref('int_pm25_hourly')
         rows:
-          - {station_name: "Tres Cruces", hour_start: "2024-12-30 10:00:00", n_valid_minutes: 60, expected_readings_per_hour: 60, pm25_hour_mean: 10}
+          - {station_name: "Tres Cruces", hour_start: "2024-01-01 10:00:00", n_valid_minutes: 60, expected_readings_per_hour: 60, pm25_hour_mean: 10}
           - {station_name: "Tres Cruces", hour_start: "2026-12-05 10:00:00", n_valid_minutes: 60, expected_readings_per_hour: 60, pm25_hour_mean: 10}
       - input: ref('coverage_thresholds')
         rows:
@@ -375,11 +375,46 @@ unit_tests:
                75 as threshold_pct,
                45 as min_valid_readings_per_hour,
                18 as min_valid_hours,
-               case when d::date in (date '2024-12-30', date '2026-12-05') then 1 else 0 end as n_valid_hours,
-               case when d::date in (date '2024-12-30', date '2026-12-05') then 10.0 end as pm25_daily_mean,
+               case when d::date in (date '2024-01-01', date '2026-12-05') then 1 else 0 end as n_valid_hours,
+               case when d::date in (date '2024-01-01', date '2026-12-05') then 10.0 end as pm25_daily_mean,
                false as is_valid_day,
                null::boolean as exceeds_who_24h,
                null::boolean as exceeds_uy_24h,
                null::boolean as exceeds_uy_24h_tolerance,
                case year(d) when 2024 then true when 2025 then true when 2026 then false end as is_complete_year
-        from range(timestamp '2024-12-30', timestamp '2026-12-06', interval 1 day) t(d)
+        from range(timestamp '2024-01-01', timestamp '2026-12-06', interval 1 day) t(d)
+
+  - name: year_starting_mid_year_is_not_complete
+    description: >
+      The data starts on 2024-06-15 and ends on 2025-12-31 23:00. 2024 lacks its first months so it is
+      not complete; 2025 has both its first and last hour inside the range and is complete.
+    model: int_daily_by_threshold
+    given:
+      - input: ref('int_pm25_hourly')
+        rows:
+          - {station_name: "Tres Cruces", hour_start: "2024-06-15 10:00:00", n_valid_minutes: 60, expected_readings_per_hour: 60, pm25_hour_mean: 10}
+          - {station_name: "Tres Cruces", hour_start: "2025-12-31 23:00:00", n_valid_minutes: 60, expected_readings_per_hour: 60, pm25_hour_mean: 10}
+      - input: ref('coverage_thresholds')
+        rows:
+          - {threshold_pct: 75}
+      - input: ref('air_quality_guidelines')
+        rows:
+          - {guideline_id: who_2021_24h, value_ugm3: 15}
+          - {guideline_id: who_2021_annual, value_ugm3: 5}
+    expect:
+      format: sql
+      rows: |
+        select 'Tres Cruces' as station_name,
+               d::date as date,
+               year(d) as year,
+               75 as threshold_pct,
+               45 as min_valid_readings_per_hour,
+               18 as min_valid_hours,
+               case when d::date in (date '2024-06-15', date '2025-12-31') then 1 else 0 end as n_valid_hours,
+               case when d::date in (date '2024-06-15', date '2025-12-31') then 10.0 end as pm25_daily_mean,
+               false as is_valid_day,
+               null::boolean as exceeds_who_24h,
+               null::boolean as exceeds_uy_24h,
+               null::boolean as exceeds_uy_24h_tolerance,
+               year(d) = 2025 as is_complete_year
+        from range(timestamp '2024-06-15', timestamp '2026-01-01', interval 1 day) t(d)

@@ -103,6 +103,8 @@ select
     case
         when daily.is_valid_day then daily.pm25_daily_mean > (select value_ugm3 from uy_24h_tolerance)
     end as exceeds_uy_24h_tolerance,
-    bounds.last_hour_start >= make_timestamp(daily.year, 12, 31, 23, 0, 0) as is_complete_year
+    -- a year is complete only when the dataset reaches both its first and last hour
+    bounds.first_date <= make_date(daily.year, 1, 1)
+        and bounds.last_hour_start >= make_timestamp(daily.year, 12, 31, 23, 0, 0) as is_complete_year
 from daily
 cross join bounds
