@@ -2,5 +2,5 @@ guideline_id,authority,pollutant,averaging_period,value_ugm3,source_citation,sou
 who_2021_24h,WHO,PM2.5,24h,15,WHO global air quality guidelines (2021),https://www.who.int/publications/i/item/9789240034228
 who_2021_annual,WHO,PM2.5,annual,5,WHO global air quality guidelines (2021),https://www.who.int/publications/i/item/9789240034228
 uy_dec135_2021_24h,Uruguay,PM2.5,24h,25,"Decreto 135/021, art. 4, Tabla 2 (applicable from 2024-01-01)",https://medios.presidencia.gub.uy/legal/2021/decretos/05/mamb_29.pdf
-uy_dec135_2021_24h_tolerance,Uruguay,PM2.5,24h,38,"Decreto 135/021, art. 4, Tabla 2 (applicable from 2024-01-01): 24-h value that may not be exceeded on more than 30 days per year",https://medios.presidencia.gub.uy/legal/2021/decretos/05/mamb_29.pdf
+uy_dec135_2021_24h_tolerance,Uruguay,PM2.5,24h,38,"Decreto 135/021, art. 4, Tabla 2 (applicable from 2024-01-01), column ""Tolerancia (No se podrá exceder)"": ""38µg/m³ en 30 días al año""",https://medios.presidencia.gub.uy/legal/2021/decretos/05/mamb_29.pdf
 uy_dec135_2021_annual,Uruguay,PM2.5,annual,15,"Decreto 135/021, art. 4, Tabla 2 (applicable from 2024-01-01)",https://medios.presidencia.gub.uy/legal/2021/decretos/05/mamb_29.pdf

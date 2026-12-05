@@ -84,7 +84,8 @@ models:
         description: >
           pm25_daily_mean > the 24-h tolerance of the same table (seed guideline_id
           uy_dec135_2021_24h_tolerance, 38 ug/m3, "no se podra exceder en 30 dias al ano") on valid
-          days; NULL on days that are not valid. Counting days against the 30-day allowance is not done here.
+          days; NULL on days that are not valid. The legal meaning of this tolerance is not interpreted
+          here; the flag only marks valid days with a daily mean above 38.
       - name: is_complete_year
         description: >
           True when the last hour_start of int_pm25_hourly (all stations) is at or after
