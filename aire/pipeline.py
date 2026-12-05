@@ -42,7 +42,7 @@ def run_dbt(db_path: Path, args: list[str]) -> None:
     )
     # dbt keeps its DuckDB connection open in this process, which would block Quarto
     # (a separate process) from opening the same file.
-    cleanup_connections()
+    cleanup_connections()  # type: ignore[no-untyped-call]
     if not result.success:
         msg = f"dbt {' '.join(args)} failed"
         raise RuntimeError(msg)
