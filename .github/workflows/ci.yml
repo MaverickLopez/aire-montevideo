@@ -1,0 +1,30 @@
+# Lint, types, tests and a dbt build on the versioned sample: no network access to the catalog.
+name: CI
+
+on:
+  push:
+    branches: [main, phase-1]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Lint (ruff)
+        run: ruff check .
+      - name: Types (mypy --strict)
+        run: mypy
+      - name: Tests
+        run: pytest -q
+      - name: dbt build on the sample data
+        run: python -m aire check-sample
