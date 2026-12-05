@@ -1,0 +1,95 @@
+version: 2
+
+models:
+  - name: int_pm25_hourly
+    description: >
+      One row per station and hour with at least one raw reading. Applies the spike rule:
+      a minute is a spike when its pm25 exceeds spike_min_value and exceeds spike_ratio times
+      the median pm25 of all minutes with data in that station-hour (itself included).
+      Spikes are excluded from the hourly mean. Gaps are never filled.
+      Timestamps are local Uruguay time (America/Montevideo, UTC-3, no daylight saving).
+    columns:
+      - name: station_name
+        description: Station name; present in the station_cadence seed.
+        data_tests: [not_null]
+      - name: hour_start
+        description: Start of the hour, local Uruguay time (UTC-3), no time zone attached.
+        data_tests: [not_null]
+      - name: n_minutes_reported
+        description: >
+          Number of station-minute rows in the hour, with or without a value. For stations
+          reading every 120 s these are readings, not minutes.
+      - name: n_valid_minutes
+        description: Minutes with a non-null pm25 that are not spikes.
+      - name: n_spike_minutes
+        description: Minutes flagged as spikes by the spike rule.
+      - name: expected_readings_per_hour
+        description: 3600 divided by the station's reading_interval_seconds in the station_cadence seed.
+      - name: pm25_hour_mean
+        description: Mean pm25 of the valid minutes in ug/m3; NULL when the hour has none.
+
+unit_tests:
+  - name: hourly_counts_and_mean
+    model: int_pm25_hourly
+    given:
+      - input: ref('stg_pm25_minute')
+        format: sql
+        rows: |
+          select 'Tres Cruces' as station_name,
+                 timestamp '2024-01-01 10:00:00' + to_minutes(i::integer) as measured_minute,
+                 case when i < 50 then 10.0 else null end as pm25
+          from range(0, 60) t(i)
+      - input: ref('station_cadence')
+        rows:
+          - {station_name: "Tres Cruces", reading_interval_seconds: 60}
+    expect:
+      rows:
+        - {station_name: "Tres Cruces", hour_start: "2024-01-01 10:00:00", n_minutes_reported: 60, n_valid_minutes: 50, n_spike_minutes: 0, pm25_hour_mean: 10}
+
+  - name: hourly_excludes_isolated_spike
+    model: int_pm25_hourly
+    given:
+      - input: ref('stg_pm25_minute')
+        format: sql
+        rows: |
+          select 'Tres Cruces' as station_name,
+                 timestamp '2024-01-01 10:00:00' + to_minutes(i::integer) as measured_minute,
+                 case when i = 30 then 900.0 else 20.0 end as pm25
+          from range(0, 60) t(i)
+      - input: ref('station_cadence')
+        rows:
+          - {station_name: "Tres Cruces", reading_interval_seconds: 60}
+    expect:
+      rows:
+        - {station_name: "Tres Cruces", hour_start: "2024-01-01 10:00:00", n_minutes_reported: 60, n_valid_minutes: 59, n_spike_minutes: 1, pm25_hour_mean: 20}
+
+  - name: hourly_keeps_high_but_consistent_values
+    model: int_pm25_hourly
+    given:
+      - input: ref('stg_pm25_minute')
+        format: sql
+        rows: |
+          select 'Tres Cruces' as station_name,
+                 timestamp '2024-01-01 10:00:00' + to_minutes(i::integer) as measured_minute,
+                 300.0 as pm25
+          from range(0, 60) t(i)
+      - input: ref('station_cadence')
+        rows:
+          - {station_name: "Tres Cruces", reading_interval_seconds: 60}
+    expect:
+      rows:
+        - {station_name: "Tres Cruces", hour_start: "2024-01-01 10:00:00", n_minutes_reported: 60, n_valid_minutes: 60, n_spike_minutes: 0, pm25_hour_mean: 300}
+
+  - name: hourly_expected_readings_from_seed
+    model: int_pm25_hourly
+    given:
+      - input: ref('stg_pm25_minute')
+        rows:
+          - {station_name: "Museo Romantico", measured_minute: "2024-01-01 10:00:00", pm25: 12}
+          - {station_name: "Museo Romantico", measured_minute: "2024-01-01 10:02:00", pm25: 14}
+      - input: ref('station_cadence')
+        rows:
+          - {station_name: "Museo Romantico", reading_interval_seconds: 120}
+    expect:
+      rows:
+        - {station_name: "Museo Romantico", hour_start: "2024-01-01 10:00:00", n_minutes_reported: 2, n_valid_minutes: 2, n_spike_minutes: 0, expected_readings_per_hour: 30, pm25_hour_mean: 13}
