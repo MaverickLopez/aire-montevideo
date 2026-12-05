@@ -1,0 +1,41 @@
+{
+  "success": true,
+  "result": {
+    "id": "b9904d06-d466-4a2a-b582-ec01c6700a3c",
+    "name": "intendencia-montevideo-datos-por-estacion-pm-2-5",
+    "title": "Monitoreo de material particulado (PM 2.5)",
+    "license_title": "Licencia de DAG de Uruguay",
+    "resources": [
+      {
+        "id": "0c4d798b-51a9-4874-8759-526893050e72",
+        "name": "Metadata",
+        "format": "TXT",
+        "url": "",
+        "description": "",
+        "size": null,
+        "mimetype": null,
+        "position": 0
+      },
+      {
+        "id": "331d6142-dbd3-40e0-bb0d-d44b411aac3e",
+        "name": "PM 2.5 01-2024 - 04-2024",
+        "format": "CSV",
+        "url": "https://ckan-data.montevideo.gub.uy/dataset/b9904d06-d466-4a2a-b582-ec01c6700a3c/resource/331d6142-dbd3-40e0-bb0d-d44b411aac3e/download/pm_2_5_01_2024_04_2024.csv",
+        "description": "Datos asociados a material particulado menor de 2.5 micras del período  01-2024 - 04-2024",
+        "size": 25026220,
+        "mimetype": "text/csv",
+        "position": 1
+      },
+      {
+        "id": "26cfdc3e-355f-4315-9d1e-2fc33949a9b9",
+        "name": "PM 2.5 05-2024 - 08-2024",
+        "format": "CSV",
+        "url": "https://ckan-data.montevideo.gub.uy/dataset/b9904d06-d466-4a2a-b582-ec01c6700a3c/resource/26cfdc3e-355f-4315-9d1e-2fc33949a9b9/download/pm_2_5_05_2024_08_2024.csv",
+        "description": "Datos asociados a material particulado menor de 2.5 micras del período  05-2024 - 08-2024",
+        "size": 25679411,
+        "mimetype": "text/csv",
+        "position": 2
+      }
+    ]
+  }
+}
