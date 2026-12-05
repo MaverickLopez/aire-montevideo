@@ -6,9 +6,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-from dbt.adapters.factory import cleanup_connections
-from dbt.cli.main import dbtRunner
-
 from aire.download import Fetcher, ensure_file, http_fetch
 from aire.load import load_raw
 from aire.manifest import load_manifest
@@ -34,16 +31,24 @@ def ingest(manifest_path: Path, raw_dir: Path, db_path: Path, fetch: Fetcher = h
 
 
 def run_dbt(db_path: Path, args: list[str]) -> None:
-    """Run a dbt command against ``db_path``; raise RuntimeError if it fails."""
-    os.environ["AIRE_DUCKDB_PATH"] = str(db_path)
+    """Run a dbt command against ``db_path``; raise RuntimeError if it fails.
+
+    dbt runs in its own process so that it releases the DuckDB file when it ends;
+    an in-process run keeps the file locked and blocks the Quarto render.
+    """
+    env = {**os.environ, "AIRE_DUCKDB_PATH": str(db_path)}
     print(f"dbt {' '.join(args)}...")
-    result = dbtRunner().invoke(
-        [*args, "--project-dir", str(DBT_DIR), "--profiles-dir", str(DBT_DIR)]
-    )
-    # dbt keeps its DuckDB connection open in this process, which would block Quarto
-    # (a separate process) from opening the same file.
-    cleanup_connections()  # type: ignore[no-untyped-call]
-    if not result.success:
+    cmd = [
+        sys.executable,
+        "-m",
+        "dbt.cli.main",
+        *args,
+        "--project-dir",
+        str(DBT_DIR),
+        "--profiles-dir",
+        str(DBT_DIR),
+    ]
+    if subprocess.run(cmd, env=env, check=False).returncode != 0:
         msg = f"dbt {' '.join(args)} failed"
         raise RuntimeError(msg)
 
