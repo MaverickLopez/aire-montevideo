@@ -1,0 +1,147 @@
+version: 2
+
+# Rules and sources:
+# - Hour validity: n_valid_minutes >= ceil(expected_readings_per_hour * coverage_pct / 100), where
+#   expected_readings_per_hour = 3600 / reading_interval_seconds (seed station_cadence) and
+#   coverage_pct = 75 (dbt_project.yml; EU Directive 2008/50/EC Annex XI A, 2024/2881 Annex V C).
+# - Day validity: n_valid_hours >= ceil(24 * coverage_pct / 100), i.e. 18 of 24 at 75 %
+#   (same directives; 40 CFR Part 50 App. N 3.0(c)).
+# - Annual validity: complete year and n_valid_days >= ceil(days_in_year * annual_min_valid_days_pct / 100)
+#   (cf. 40 CFR Part 50 App. N 4.1(b)).
+# - Guideline values come from seed air_quality_guidelines (WHO global air quality guidelines, 2021):
+#   who_2021_24h and who_2021_annual. "Exceeds" means strictly greater.
+# - Gaps are never filled. Dates are local Uruguay time (America/Montevideo, UTC-3).
+# The daily computation lives in int_daily_by_threshold; these marts only select and aggregate it.
+
+models:
+  - name: mart_daily_station
+    description: >
+      One row per station and every date between the first and the last date with data in
+      int_pm25_hourly (all stations together), whether the station reported that day or not.
+      Uses the coverage threshold var('coverage_pct'); rows come from int_daily_by_threshold.
+    columns:
+      - name: station_name
+        description: Station name; every station with at least one hour in int_pm25_hourly.
+        data_tests: [not_null]
+      - name: date
+        description: Calendar date, local Uruguay time (UTC-3).
+        data_tests: [not_null]
+      - name: year
+        description: Calendar year of date.
+      - name: n_valid_hours
+        description: >
+          Hours whose n_valid_minutes >= ceil(expected_readings_per_hour * coverage_pct / 100)
+          (45 of 60 at 1-minute stations, 23 of 30 at Museo Romántico). 0 for dates without data.
+        data_tests: [not_null]
+      - name: pm25_daily_mean
+        description: >
+          Mean of the hourly means of the valid hours, ug/m3; NULL when there is no valid hour.
+          Reported on every date, but on a date that is not a valid day it is informational only
+          and must not be compared with any guideline.
+      - name: is_valid_day
+        description: True when n_valid_hours >= ceil(24 * coverage_pct / 100), i.e. 18 at 75 %.
+        data_tests: [not_null]
+      - name: exceeds_who_24h
+        description: >
+          pm25_daily_mean > the WHO 2021 24-h guideline (seed air_quality_guidelines,
+          guideline_id who_2021_24h) on valid days; NULL on days that are not valid.
+      - name: is_complete_year
+        description: >
+          True when the last hour_start in int_pm25_hourly (all stations) is at or after
+          December 31, 23:00 of year. The same value for every station.
+        data_tests: [not_null]
+
+  - name: mart_station_year
+    description: >
+      One row per station and year, aggregated from mart_daily_station. Shares (pct_*) are
+      fractions between 0 and 1, not percentages.
+    columns:
+      - name: station_name
+        description: Station name.
+        data_tests: [not_null]
+      - name: year
+        description: Calendar year.
+        data_tests: [not_null]
+      - name: is_complete_year
+        description: See mart_daily_station.is_complete_year. Partial years are not compared with complete years.
+        data_tests: [not_null]
+      - name: n_days
+        description: Dates of the year inside the data range (first to last date in int_pm25_hourly).
+      - name: n_valid_days
+        description: Days with is_valid_day true.
+      - name: pct_valid_days
+        description: n_valid_days / n_days, as a fraction in [0, 1].
+      - name: n_exceedance_days
+        description: Valid days with exceeds_who_24h true.
+      - name: pct_exceedance_of_valid_days
+        description: n_exceedance_days / n_valid_days, as a fraction in [0, 1]; NULL when n_valid_days is 0.
+      - name: annual_mean
+        description: Mean of pm25_daily_mean over the valid days, ug/m3; NULL when there is no valid day.
+      - name: is_valid_annual_mean
+        description: >
+          True when is_complete_year and n_valid_days >= ceil(days_in_year * annual_min_valid_days_pct / 100),
+          with days_in_year 365 or 366 (274 or 275 at 75 %). A partial year never has a valid annual mean.
+        data_tests: [not_null]
+      - name: exceeds_who_annual
+        description: >
+          annual_mean > the WHO 2021 annual guideline (seed air_quality_guidelines,
+          guideline_id who_2021_annual) when the annual mean is valid; NULL otherwise.
+
+  - name: mart_exceedance_sensitivity
+    description: >
+      Valid days and exceedance days per station, year and coverage threshold. The same daily
+      computation as mart_daily_station (int_daily_by_threshold), repeated for every row of seed
+      coverage_thresholds; the threshold applies to both hour and day validity.
+    columns:
+      - name: station_name
+        description: Station name.
+        data_tests: [not_null]
+      - name: year
+        description: Calendar year.
+        data_tests: [not_null]
+      - name: is_complete_year
+        description: See mart_daily_station.is_complete_year.
+      - name: threshold_pct
+        description: Coverage threshold in percent, from seed coverage_thresholds.
+        data_tests: [not_null]
+      - name: min_valid_readings_per_hour
+        description: ceil(expected_readings_per_hour * threshold_pct / 100) for the station.
+      - name: min_valid_hours
+        description: ceil(24 * threshold_pct / 100).
+      - name: n_valid_days
+        description: Days with at least min_valid_hours valid hours.
+      - name: n_exceedance_days
+        description: Valid days whose mean exceeds the WHO 2021 24-h guideline (strictly greater).
+
+unit_tests:
+  - name: partial_year_has_no_valid_annual_mean
+    description: >
+      300 valid days are enough for a valid annual mean in a complete year (2025) but not in
+      a partial year (2026), whose annual exceedance flag stays NULL.
+    model: mart_station_year
+    given:
+      - input: ref('mart_daily_station')
+        format: sql
+        rows: |
+          select 'Tres Cruces' as station_name,
+                 (date '2025-01-01' + i::integer) as date,
+                 2025 as year,
+                 24 as n_valid_hours,
+                 20.0 as pm25_daily_mean,
+                 true as is_valid_day,
+                 true as exceeds_who_24h,
+                 true as is_complete_year
+          from range(0, 300) t(i)
+          union all
+          select 'Tres Cruces',
+                 (date '2026-01-01' + i::integer),
+                 2026, 24, 20.0, true, true, false
+          from range(0, 300) t(i)
+      - input: ref('air_quality_guidelines')
+        rows:
+          - {guideline_id: who_2021_24h, value_ugm3: 15}
+          - {guideline_id: who_2021_annual, value_ugm3: 5}
+    expect:
+      rows:
+        - {station_name: "Tres Cruces", year: 2025, is_complete_year: true, n_days: 300, n_valid_days: 300, n_exceedance_days: 300, annual_mean: 20, is_valid_annual_mean: true, exceeds_who_annual: true}
+        - {station_name: "Tres Cruces", year: 2026, is_complete_year: false, n_days: 300, n_valid_days: 300, n_exceedance_days: 300, annual_mean: 20, is_valid_annual_mean: false, exceeds_who_annual: null}

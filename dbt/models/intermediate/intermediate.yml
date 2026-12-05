@@ -28,6 +28,54 @@ models:
       - name: pm25_hour_mean
         description: Mean pm25 of the valid minutes in ug/m3; NULL when the hour has none.
 
+  - name: int_daily_by_threshold
+    description: >
+      One row per station, date and coverage threshold (seed coverage_thresholds). The single
+      place where hour validity, day validity and the WHO 24-h exceedance are computed:
+      mart_daily_station selects threshold_pct = var('coverage_pct') and
+      mart_exceedance_sensitivity aggregates every threshold. The calendar holds every station
+      with at least one hour in int_pm25_hourly and every date from the first to the last date
+      of int_pm25_hourly (all stations together), built with DuckDB generate_series.
+      Gaps are never filled. Dates are local Uruguay time (UTC-3).
+    columns:
+      - name: station_name
+        description: Station name.
+        data_tests: [not_null]
+      - name: date
+        description: Calendar date, local Uruguay time (UTC-3).
+        data_tests: [not_null]
+      - name: year
+        description: Calendar year of date.
+      - name: threshold_pct
+        description: Coverage threshold in percent, from seed coverage_thresholds.
+        data_tests: [not_null]
+      - name: min_valid_readings_per_hour
+        description: >
+          ceil(expected_readings_per_hour * threshold_pct / 100); an hour is valid when its
+          n_valid_minutes reaches it (EU Directive 2008/50/EC Annex XI A, 2024/2881 Annex V C,
+          applied to each station's reading interval from seed station_cadence).
+      - name: min_valid_hours
+        description: ceil(24 * threshold_pct / 100); 18 at 75 % (same directives; 40 CFR 50 App. N 3.0(c)).
+      - name: n_valid_hours
+        description: Valid hours of the date; 0 when the station has no rows that date.
+        data_tests: [not_null]
+      - name: pm25_daily_mean
+        description: >
+          Mean of the hourly means of the valid hours, ug/m3; NULL without valid hours.
+          Informational only on days that are not valid.
+      - name: is_valid_day
+        description: n_valid_hours >= min_valid_hours.
+        data_tests: [not_null]
+      - name: exceeds_who_24h
+        description: >
+          pm25_daily_mean > value_ugm3 of guideline_id who_2021_24h (seed air_quality_guidelines)
+          on valid days; NULL on days that are not valid.
+      - name: is_complete_year
+        description: >
+          True when the last hour_start of int_pm25_hourly (all stations) is at or after
+          December 31, 23:00 of year.
+        data_tests: [not_null]
+
 unit_tests:
   - name: hourly_counts_and_mean
     model: int_pm25_hourly
@@ -93,3 +141,167 @@ unit_tests:
     expect:
       rows:
         - {station_name: "Museo Romantico", hour_start: "2024-01-01 10:00:00", n_minutes_reported: 2, n_valid_minutes: 2, n_spike_minutes: 0, expected_readings_per_hour: 30, pm25_hour_mean: 13}
+
+  - name: daily_valid_day_exceeds
+    description: 18 valid hours with mean 16 make a valid day that exceeds the WHO 24-h guideline.
+    model: int_daily_by_threshold
+    given:
+      - input: ref('int_pm25_hourly')
+        format: sql
+        rows: |
+          select 'Tres Cruces' as station_name,
+                 timestamp '2024-01-01 00:00:00' + to_hours(i::integer) as hour_start,
+                 60 as n_valid_minutes,
+                 60 as expected_readings_per_hour,
+                 16.0 as pm25_hour_mean
+          from range(0, 18) t(i)
+      - input: ref('coverage_thresholds')
+        rows:
+          - {threshold_pct: 75}
+      - input: ref('air_quality_guidelines')
+        rows:
+          - {guideline_id: who_2021_24h, value_ugm3: 15}
+          - {guideline_id: who_2021_annual, value_ugm3: 5}
+    expect:
+      rows:
+        - {station_name: "Tres Cruces", date: "2024-01-01", threshold_pct: 75, n_valid_hours: 18, pm25_daily_mean: 16, is_valid_day: true, exceeds_who_24h: true}
+
+  - name: daily_exactly_at_guideline_does_not_exceed
+    description: A valid day whose mean equals the guideline does not exceed it ("exceeds" is strictly greater).
+    model: int_daily_by_threshold
+    given:
+      - input: ref('int_pm25_hourly')
+        format: sql
+        rows: |
+          select 'Tres Cruces' as station_name,
+                 timestamp '2024-01-01 00:00:00' + to_hours(i::integer) as hour_start,
+                 60 as n_valid_minutes,
+                 60 as expected_readings_per_hour,
+                 15.0 as pm25_hour_mean
+          from range(0, 24) t(i)
+      - input: ref('coverage_thresholds')
+        rows:
+          - {threshold_pct: 75}
+      - input: ref('air_quality_guidelines')
+        rows:
+          - {guideline_id: who_2021_24h, value_ugm3: 15}
+          - {guideline_id: who_2021_annual, value_ugm3: 5}
+    expect:
+      rows:
+        - {station_name: "Tres Cruces", date: "2024-01-01", threshold_pct: 75, n_valid_hours: 24, pm25_daily_mean: 15, is_valid_day: true, exceeds_who_24h: false}
+
+  - name: daily_insufficient_coverage_is_null
+    description: 17 valid hours do not make a valid day; its exceedance flag is NULL even with a high mean.
+    model: int_daily_by_threshold
+    given:
+      - input: ref('int_pm25_hourly')
+        format: sql
+        rows: |
+          select 'Tres Cruces' as station_name,
+                 timestamp '2024-01-01 00:00:00' + to_hours(i::integer) as hour_start,
+                 60 as n_valid_minutes,
+                 60 as expected_readings_per_hour,
+                 80.0 as pm25_hour_mean
+          from range(0, 17) t(i)
+      - input: ref('coverage_thresholds')
+        rows:
+          - {threshold_pct: 75}
+      - input: ref('air_quality_guidelines')
+        rows:
+          - {guideline_id: who_2021_24h, value_ugm3: 15}
+          - {guideline_id: who_2021_annual, value_ugm3: 5}
+    expect:
+      rows:
+        - {station_name: "Tres Cruces", date: "2024-01-01", threshold_pct: 75, n_valid_hours: 17, pm25_daily_mean: 80, is_valid_day: false, exceeds_who_24h: null}
+
+  - name: daily_hour_with_44_minutes_is_not_valid
+    description: At a 60-s station an hour needs 45 valid minutes; 44 does not count, and its mean is left out.
+    model: int_daily_by_threshold
+    given:
+      - input: ref('int_pm25_hourly')
+        rows:
+          - {station_name: "Tres Cruces", hour_start: "2024-01-01 10:00:00", n_valid_minutes: 45, expected_readings_per_hour: 60, pm25_hour_mean: 10}
+          - {station_name: "Tres Cruces", hour_start: "2024-01-01 11:00:00", n_valid_minutes: 44, expected_readings_per_hour: 60, pm25_hour_mean: 90}
+      - input: ref('coverage_thresholds')
+        rows:
+          - {threshold_pct: 75}
+      - input: ref('air_quality_guidelines')
+        rows:
+          - {guideline_id: who_2021_24h, value_ugm3: 15}
+          - {guideline_id: who_2021_annual, value_ugm3: 5}
+    expect:
+      rows:
+        - {station_name: "Tres Cruces", date: "2024-01-01", threshold_pct: 75, min_valid_readings_per_hour: 45, min_valid_hours: 18, n_valid_hours: 1, pm25_daily_mean: 10, is_valid_day: false, exceeds_who_24h: null}
+
+  - name: daily_two_minute_station_hour_validity
+    description: At a 120-s station (30 expected readings) an hour with 23 valid readings counts and one with 22 does not.
+    model: int_daily_by_threshold
+    given:
+      - input: ref('int_pm25_hourly')
+        rows:
+          - {station_name: "Museo Romántico", hour_start: "2024-01-01 10:00:00", n_valid_minutes: 23, expected_readings_per_hour: 30, pm25_hour_mean: 10}
+          - {station_name: "Museo Romántico", hour_start: "2024-01-01 11:00:00", n_valid_minutes: 22, expected_readings_per_hour: 30, pm25_hour_mean: 90}
+      - input: ref('coverage_thresholds')
+        rows:
+          - {threshold_pct: 75}
+      - input: ref('air_quality_guidelines')
+        rows:
+          - {guideline_id: who_2021_24h, value_ugm3: 15}
+          - {guideline_id: who_2021_annual, value_ugm3: 5}
+    expect:
+      rows:
+        - {station_name: "Museo Romántico", date: "2024-01-01", threshold_pct: 75, min_valid_readings_per_hour: 23, n_valid_hours: 1, pm25_daily_mean: 10}
+
+  - name: daily_includes_days_without_data
+    description: Every station gets every date of the data range; a date with no rows has 0 valid hours and no mean.
+    model: int_daily_by_threshold
+    given:
+      - input: ref('int_pm25_hourly')
+        rows:
+          - {station_name: "Tres Cruces", hour_start: "2024-01-01 10:00:00", n_valid_minutes: 60, expected_readings_per_hour: 60, pm25_hour_mean: 10}
+          - {station_name: "Tres Cruces", hour_start: "2024-01-03 10:00:00", n_valid_minutes: 60, expected_readings_per_hour: 60, pm25_hour_mean: 20}
+      - input: ref('coverage_thresholds')
+        rows:
+          - {threshold_pct: 75}
+      - input: ref('air_quality_guidelines')
+        rows:
+          - {guideline_id: who_2021_24h, value_ugm3: 15}
+          - {guideline_id: who_2021_annual, value_ugm3: 5}
+    expect:
+      rows:
+        - {station_name: "Tres Cruces", date: "2024-01-01", n_valid_hours: 1, pm25_daily_mean: 10, is_valid_day: false, exceeds_who_24h: null}
+        - {station_name: "Tres Cruces", date: "2024-01-02", n_valid_hours: 0, pm25_daily_mean: null, is_valid_day: false, exceeds_who_24h: null}
+        - {station_name: "Tres Cruces", date: "2024-01-03", n_valid_hours: 1, pm25_daily_mean: 20, is_valid_day: false, exceeds_who_24h: null}
+
+  - name: year_partial_flag
+    description: >
+      With the last data hour on 2026-12-05, 2024 and 2025 are complete years and 2026 is not.
+      Every date of the range is checked.
+    model: int_daily_by_threshold
+    given:
+      - input: ref('int_pm25_hourly')
+        rows:
+          - {station_name: "Tres Cruces", hour_start: "2024-12-30 10:00:00", n_valid_minutes: 60, expected_readings_per_hour: 60, pm25_hour_mean: 10}
+          - {station_name: "Tres Cruces", hour_start: "2026-12-05 10:00:00", n_valid_minutes: 60, expected_readings_per_hour: 60, pm25_hour_mean: 10}
+      - input: ref('coverage_thresholds')
+        rows:
+          - {threshold_pct: 75}
+      - input: ref('air_quality_guidelines')
+        rows:
+          - {guideline_id: who_2021_24h, value_ugm3: 15}
+          - {guideline_id: who_2021_annual, value_ugm3: 5}
+    expect:
+      format: sql
+      rows: |
+        select 'Tres Cruces' as station_name,
+               d::date as date,
+               year(d) as year,
+               75 as threshold_pct,
+               45 as min_valid_readings_per_hour,
+               18 as min_valid_hours,
+               case when d::date in (date '2024-12-30', date '2026-12-05') then 1 else 0 end as n_valid_hours,
+               case when d::date in (date '2024-12-30', date '2026-12-05') then 10.0 end as pm25_daily_mean,
+               false as is_valid_day,
+               null::boolean as exceeds_who_24h,
+               case year(d) when 2024 then true when 2025 then true when 2026 then false end as is_complete_year
+        from range(timestamp '2024-12-30', timestamp '2026-12-06', interval 1 day) t(d)
