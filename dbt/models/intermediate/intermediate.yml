@@ -25,6 +25,11 @@ models:
         description: Minutes flagged as spikes by the spike rule.
       - name: expected_readings_per_hour
         description: 3600 divided by the station's reading_interval_seconds in the station_cadence seed.
+      - name: is_valid_hour
+        description: >
+          n_valid_minutes >= ceil(expected_readings_per_hour * coverage_pct / 100) at the project
+          threshold var('coverage_pct'); uses the same macro (min_valid_readings) as
+          int_daily_by_threshold, which applies it at every threshold of seed coverage_thresholds.
       - name: pm25_hour_mean
         description: Mean pm25 of the valid minutes in ug/m3; NULL when the hour has none.
 
@@ -92,7 +97,7 @@ unit_tests:
           - {station_name: "Tres Cruces", reading_interval_seconds: 60}
     expect:
       rows:
-        - {station_name: "Tres Cruces", hour_start: "2024-01-01 10:00:00", n_minutes_reported: 60, n_valid_minutes: 50, n_spike_minutes: 0, pm25_hour_mean: 10}
+        - {station_name: "Tres Cruces", hour_start: "2024-01-01 10:00:00", n_minutes_reported: 60, n_valid_minutes: 50, n_spike_minutes: 0, is_valid_hour: true, pm25_hour_mean: 10}
 
   - name: hourly_excludes_isolated_spike
     model: int_pm25_hourly
@@ -128,6 +133,30 @@ unit_tests:
       rows:
         - {station_name: "Tres Cruces", hour_start: "2024-01-01 10:00:00", n_minutes_reported: 60, n_valid_minutes: 60, n_spike_minutes: 0, pm25_hour_mean: 300}
 
+  - name: hourly_validity_at_cadence_threshold
+    description: At a 120-s station (30 expected readings) 23 valid readings make a valid hour and 22 do not.
+    model: int_pm25_hourly
+    given:
+      - input: ref('stg_pm25_minute')
+        format: sql
+        rows: |
+          select 'Museo Romantico' as station_name,
+                 timestamp '2024-01-01 10:00:00' + to_minutes(2 * i::integer) as measured_minute,
+                 10.0 as pm25
+          from range(0, 23) t(i)
+          union all
+          select 'Museo Romantico',
+                 timestamp '2024-01-01 11:00:00' + to_minutes(2 * i::integer),
+                 10.0
+          from range(0, 22) t(i)
+      - input: ref('station_cadence')
+        rows:
+          - {station_name: "Museo Romantico", reading_interval_seconds: 120}
+    expect:
+      rows:
+        - {station_name: "Museo Romantico", hour_start: "2024-01-01 10:00:00", n_valid_minutes: 23, is_valid_hour: true}
+        - {station_name: "Museo Romantico", hour_start: "2024-01-01 11:00:00", n_valid_minutes: 22, is_valid_hour: false}
+
   - name: hourly_expected_readings_from_seed
     model: int_pm25_hourly
     given:
@@ -140,7 +169,7 @@ unit_tests:
           - {station_name: "Museo Romantico", reading_interval_seconds: 120}
     expect:
       rows:
-        - {station_name: "Museo Romantico", hour_start: "2024-01-01 10:00:00", n_minutes_reported: 2, n_valid_minutes: 2, n_spike_minutes: 0, expected_readings_per_hour: 30, pm25_hour_mean: 13}
+        - {station_name: "Museo Romantico", hour_start: "2024-01-01 10:00:00", n_minutes_reported: 2, n_valid_minutes: 2, n_spike_minutes: 0, expected_readings_per_hour: 30, is_valid_hour: false, pm25_hour_mean: 13}
 
   - name: daily_valid_day_exceeds
     description: 18 valid hours with mean 16 make a valid day that exceeds the WHO 24-h guideline.

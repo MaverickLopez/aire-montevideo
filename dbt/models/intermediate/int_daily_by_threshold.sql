@@ -38,7 +38,7 @@ grid as (
         stations.station_name,
         calendar.date,
         thresholds.threshold_pct,
-        ceil(stations.expected_readings_per_hour * thresholds.threshold_pct / 100.0)::integer
+        {{ min_valid_readings('stations.expected_readings_per_hour', 'thresholds.threshold_pct') }}
             as min_valid_readings_per_hour,
         ceil(24 * thresholds.threshold_pct / 100.0)::integer as min_valid_hours
     from stations

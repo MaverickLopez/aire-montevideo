@@ -113,6 +113,106 @@ models:
       - name: n_exceedance_days
         description: Valid days whose mean exceeds the WHO 2021 24-h guideline (strictly greater).
 
+  - name: dim_stations
+    description: >
+      One row per station present in the raw readings. latitude and longitude are the most
+      frequent coordinate pair of the station (ties broken by smallest latitude, then longitude).
+    columns:
+      - name: station_name
+        description: Station name.
+        data_tests: [unique, not_null]
+      - name: latitude
+        description: Latitude (degrees) of the most frequent coordinate pair.
+      - name: longitude
+        description: Longitude (degrees) of the most frequent coordinate pair.
+      - name: n_distinct_coordinates
+        description: Number of distinct (latitude, longitude) pairs seen for the station; 1 is expected.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [1]
+              config:
+                severity: warn
+      - name: first_measured_at
+        description: Earliest raw timestamp of the station, local Uruguay time (UTC-3).
+      - name: last_measured_at
+        description: Latest raw timestamp of the station, local Uruguay time (UTC-3).
+
+  - name: mart_data_quality
+    description: >
+      One row per station with counts of raw-data problems and of minutes removed by the spike rule.
+    columns:
+      - name: station_name
+        description: Station name.
+        data_tests: [unique, not_null]
+      - name: n_raw_rows
+        description: Raw rows of the station.
+      - name: n_missing
+        description: Raw rows with an empty pm2_5.
+      - name: n_unparseable
+        description: Raw rows with a non-empty pm2_5 that is not a number.
+      - name: n_out_of_range
+        description: Raw rows with a numeric pm2_5 outside [pm25_min_valid, pm25_max_valid].
+      - name: n_duplicate_rows
+        description: Raw rows (with a timestamp) minus distinct station-minutes, i.e. rows repeating a minute.
+      - name: n_conflicting_minutes
+        description: Station-minutes whose duplicated rows carry different pm2_5 values.
+      - name: n_spike_minutes
+        description: Minutes excluded by the spike rule (sum over int_pm25_hourly).
+      - name: n_valid_minutes
+        description: Minutes with a value that are not spikes (sum over int_pm25_hourly).
+
+  - name: mart_station_month_coverage
+    description: >
+      One row per station and calendar month of the global data range (first to last date of
+      mart_daily_station), so months without data show 0. pct_valid_hours is a fraction.
+    columns:
+      - name: station_name
+        description: Station name.
+        data_tests: [not_null]
+      - name: month
+        description: First day of the month.
+        data_tests: [not_null]
+      - name: n_days
+        description: Dates of the month inside the data range (from mart_daily_station).
+      - name: n_valid_days
+        description: Days of the month with is_valid_day true (from mart_daily_station).
+      - name: pct_valid_hours
+        description: >
+          Valid hours (int_pm25_hourly.is_valid_hour) / (days in the calendar month * 24), as a
+          fraction in [0, 1].
+
+  - name: mart_hourly_profile
+    description: >
+      Mean PM2.5 by station, year, ISO weekday and hour of day, computed over valid hours only
+      (int_pm25_hourly.is_valid_hour). Local Uruguay time (UTC-3).
+    columns:
+      - name: station_name
+        description: Station name.
+        data_tests: [not_null]
+      - name: year
+        description: Calendar year of the hour.
+        data_tests: [not_null]
+      - name: is_complete_year
+        description: See mart_daily_station.is_complete_year.
+        data_tests: [not_null]
+      - name: day_of_week
+        description: ISO weekday, 1 = Monday ... 7 = Sunday.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4, 5, 6, 7]
+      - name: hour_of_day
+        description: Hour of the day, 0-23, local time.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
+      - name: n_valid_hours
+        description: Valid hours in the group.
+      - name: pm25_mean
+        description: Mean of pm25_hour_mean over the valid hours, ug/m3.
+
 unit_tests:
   - name: partial_year_has_no_valid_annual_mean
     description: >
@@ -145,3 +245,65 @@ unit_tests:
       rows:
         - {station_name: "Tres Cruces", year: 2025, is_complete_year: true, n_days: 300, n_valid_days: 300, n_exceedance_days: 300, annual_mean: 20, is_valid_annual_mean: true, exceeds_who_annual: true}
         - {station_name: "Tres Cruces", year: 2026, is_complete_year: false, n_days: 300, n_valid_days: 300, n_exceedance_days: 300, annual_mean: 20, is_valid_annual_mean: false, exceeds_who_annual: null}
+
+  - name: quality_counts
+    description: >
+      Four raw rows: one empty, one -1, and two in the same minute with different values give
+      1 missing, 1 out of range, 1 duplicate row and 1 conflicting minute.
+    model: mart_data_quality
+    given:
+      - input: ref('stg_pm25_readings')
+        format: sql
+        rows: |
+          select 'Tres Cruces' as station_name, true as is_missing, false as is_unparseable, false as is_out_of_range
+          union all select 'Tres Cruces', false, false, true
+          union all select 'Tres Cruces', false, false, false
+          union all select 'Tres Cruces', false, false, false
+      - input: ref('stg_pm25_minute')
+        format: sql
+        rows: |
+          select 'Tres Cruces' as station_name, 1 as n_raw_rows, false as has_conflicting_values
+          union all select 'Tres Cruces', 1, false
+          union all select 'Tres Cruces', 2, true
+      - input: ref('int_pm25_hourly')
+        rows:
+          - {station_name: "Tres Cruces", n_spike_minutes: 1, n_valid_minutes: 2}
+    expect:
+      rows:
+        - {station_name: "Tres Cruces", n_raw_rows: 4, n_missing: 1, n_unparseable: 0, n_out_of_range: 1, n_duplicate_rows: 1, n_conflicting_minutes: 1, n_spike_minutes: 1, n_valid_minutes: 2}
+
+  - name: hourly_profile_iso_weekday
+    description: A valid hour on Monday 2024-01-01 at 08:00 lands in day_of_week 1 (ISO) and hour_of_day 8; invalid hours are left out.
+    model: mart_hourly_profile
+    given:
+      - input: ref('int_pm25_hourly')
+        rows:
+          - {station_name: "Tres Cruces", hour_start: "2024-01-01 08:00:00", is_valid_hour: true, pm25_hour_mean: 10}
+          - {station_name: "Tres Cruces", hour_start: "2024-01-01 09:00:00", is_valid_hour: false, pm25_hour_mean: 99}
+      - input: ref('mart_daily_station')
+        rows:
+          - {station_name: "Tres Cruces", date: "2024-01-01", year: 2024, is_complete_year: true}
+    expect:
+      rows:
+        - {station_name: "Tres Cruces", year: 2024, is_complete_year: true, day_of_week: 1, hour_of_day: 8, n_valid_hours: 1, pm25_mean: 10}
+
+  - name: month_coverage_pct
+    description: 372 valid hours in January (31 days x 24 = 744) give pct_valid_hours 0.5; the empty February shows 0.
+    model: mart_station_month_coverage
+    given:
+      - input: ref('mart_daily_station')
+        format: sql
+        rows: |
+          select 'Tres Cruces' as station_name, d::date as date, true as is_valid_day
+          from range(timestamp '2024-01-01', timestamp '2024-02-02', interval 1 day) t(d)
+      - input: ref('int_pm25_hourly')
+        format: sql
+        rows: |
+          select 'Tres Cruces' as station_name,
+                 timestamp '2024-01-01 00:00:00' + to_hours(i::integer) as hour_start,
+                 true as is_valid_hour
+          from range(0, 372) t(i)
+    expect:
+      rows:
+        - {station_name: "Tres Cruces", month: "2024-01-01", n_days: 31, n_valid_days: 31, pct_valid_hours: 0.5}
+        - {station_name: "Tres Cruces", month: "2024-02-01", n_days: 1, n_valid_days: 1, pct_valid_hours: 0}
