@@ -10,6 +10,8 @@ version: 2
 #   (cf. 40 CFR Part 50 App. N 4.1(b)).
 # - Guideline values come from seed air_quality_guidelines (WHO global air quality guidelines, 2021):
 #   who_2021_24h and who_2021_annual. "Exceeds" means strictly greater.
+# - Uruguay Decreto 135/021 art. 4, Tabla 2 (applicable from 2024-01-01), same seed: uy_dec135_2021_24h (25),
+#   uy_dec135_2021_24h_tolerance (38) and uy_dec135_2021_annual (15).
 # - Gaps are never filled. Dates are local Uruguay time (America/Montevideo, UTC-3).
 # The daily computation lives in int_daily_by_threshold; these marts only select and aggregate it.
 
@@ -45,6 +47,16 @@ models:
         description: >
           pm25_daily_mean > the WHO 2021 24-h guideline (seed air_quality_guidelines,
           guideline_id who_2021_24h) on valid days; NULL on days that are not valid.
+      - name: exceeds_uy_24h
+        description: >
+          pm25_daily_mean > the Uruguay 24-h value of Decreto 135/021 art. 4, Tabla 2, applicable
+          from 2024-01-01 (seed air_quality_guidelines, guideline_id uy_dec135_2021_24h) on valid
+          days; NULL on days that are not valid. A flag on a daily value, not a compliance finding.
+      - name: exceeds_uy_24h_tolerance
+        description: >
+          pm25_daily_mean > the 24-h tolerance of the same table (seed guideline_id
+          uy_dec135_2021_24h_tolerance, 38 ug/m3, "no se podra exceder en 30 dias al ano") on valid
+          days; NULL on days that are not valid. Counting days against the 30-day allowance is not done here.
       - name: is_complete_year
         description: >
           True when the last hour_start in int_pm25_hourly (all stations) is at or after
@@ -86,6 +98,11 @@ models:
         description: >
           annual_mean > the WHO 2021 annual guideline (seed air_quality_guidelines,
           guideline_id who_2021_annual) when the annual mean is valid; NULL otherwise.
+      - name: exceeds_uy_annual
+        description: >
+          annual_mean > the Uruguay annual value of Decreto 135/021 art. 4, Tabla 2, applicable
+          from 2024-01-01 (seed air_quality_guidelines, guideline_id uy_dec135_2021_annual) when the
+          annual mean is valid; NULL otherwise. A flag on an annual mean, not a compliance finding.
 
   - name: mart_exceedance_sensitivity
     description: >
@@ -245,6 +262,36 @@ unit_tests:
       rows:
         - {station_name: "Tres Cruces", year: 2025, is_complete_year: true, n_days: 300, n_valid_days: 300, n_exceedance_days: 300, annual_mean: 20, is_valid_annual_mean: true, exceeds_who_annual: true}
         - {station_name: "Tres Cruces", year: 2026, is_complete_year: false, n_days: 300, n_valid_days: 300, n_exceedance_days: 300, annual_mean: 20, is_valid_annual_mean: false, exceeds_who_annual: null}
+
+  - name: uy_annual_boundaries
+    description: >
+      Uruguay Decree 135/021 annual flag is strictly greater: a valid annual mean of 15.5 exceeds
+      the value (15), exactly 15 does not, and a partial year has no valid annual mean, so NULL.
+    model: mart_station_year
+    given:
+      - input: ref('mart_daily_station')
+        format: sql
+        rows: |
+          select 'Station A' as station_name, (date '2025-01-01' + i::integer) as date, 2025 as year,
+                 24 as n_valid_hours, 15.5 as pm25_daily_mean, true as is_valid_day,
+                 true as exceeds_who_24h, true as is_complete_year
+          from range(0, 300) t(i)
+          union all
+          select 'Station B', (date '2025-01-01' + i::integer), 2025, 24, 15.0, true, true, true
+          from range(0, 300) t(i)
+          union all
+          select 'Station C', (date '2026-01-01' + i::integer), 2026, 24, 20.0, true, true, false
+          from range(0, 300) t(i)
+      - input: ref('air_quality_guidelines')
+        rows:
+          - {guideline_id: who_2021_24h, value_ugm3: 15}
+          - {guideline_id: who_2021_annual, value_ugm3: 5}
+          - {guideline_id: uy_dec135_2021_annual, value_ugm3: 15}
+    expect:
+      rows:
+        - {station_name: "Station A", year: 2025, is_valid_annual_mean: true, exceeds_uy_annual: true}
+        - {station_name: "Station B", year: 2025, is_valid_annual_mean: true, exceeds_uy_annual: false}
+        - {station_name: "Station C", year: 2026, is_valid_annual_mean: false, exceeds_uy_annual: null}
 
   - name: quality_counts
     description: >

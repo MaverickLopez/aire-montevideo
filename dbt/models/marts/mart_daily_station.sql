@@ -8,6 +8,8 @@ select
     pm25_daily_mean,
     is_valid_day,
     exceeds_who_24h,
+    exceeds_uy_24h,
+    exceeds_uy_24h_tolerance,
     is_complete_year
 from {{ ref('int_daily_by_threshold') }}
 where threshold_pct = {{ var('coverage_pct') }}

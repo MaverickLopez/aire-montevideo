@@ -13,6 +13,19 @@ who_24h as (
     where guideline_id = 'who_2021_24h'
 ),
 
+uy_24h as (
+    select value_ugm3
+    from {{ ref('air_quality_guidelines') }}
+    where guideline_id = 'uy_dec135_2021_24h'
+),
+
+uy_24h_tolerance as (
+    -- Decreto 135/021 art. 4, Tabla 2: 38 ug/m3 "no se podra exceder ... en 30 dias al ano"
+    select value_ugm3
+    from {{ ref('air_quality_guidelines') }}
+    where guideline_id = 'uy_dec135_2021_24h_tolerance'
+),
+
 bounds as (
     select
         min(hour_start)::date as first_date,
@@ -84,6 +97,12 @@ select
     case
         when daily.is_valid_day then daily.pm25_daily_mean > (select value_ugm3 from who_24h)
     end as exceeds_who_24h,
+    case
+        when daily.is_valid_day then daily.pm25_daily_mean > (select value_ugm3 from uy_24h)
+    end as exceeds_uy_24h,
+    case
+        when daily.is_valid_day then daily.pm25_daily_mean > (select value_ugm3 from uy_24h_tolerance)
+    end as exceeds_uy_24h_tolerance,
     bounds.last_hour_start >= make_timestamp(daily.year, 12, 31, 23, 0, 0) as is_complete_year
 from daily
 cross join bounds

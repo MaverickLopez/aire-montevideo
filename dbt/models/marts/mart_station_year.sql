@@ -5,6 +5,12 @@ with who_annual as (
     where guideline_id = 'who_2021_annual'
 ),
 
+uy_annual as (
+    select value_ugm3
+    from {{ ref('air_quality_guidelines') }}
+    where guideline_id = 'uy_dec135_2021_annual'
+),
+
 yearly as (
     select
         station_name,
@@ -41,5 +47,8 @@ select
     is_valid_annual_mean,
     case
         when is_valid_annual_mean then annual_mean > (select value_ugm3 from who_annual)
-    end as exceeds_who_annual
+    end as exceeds_who_annual,
+    case
+        when is_valid_annual_mean then annual_mean > (select value_ugm3 from uy_annual)
+    end as exceeds_uy_annual
 from flagged

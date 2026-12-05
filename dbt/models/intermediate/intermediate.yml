@@ -75,6 +75,16 @@ models:
         description: >
           pm25_daily_mean > value_ugm3 of guideline_id who_2021_24h (seed air_quality_guidelines)
           on valid days; NULL on days that are not valid.
+      - name: exceeds_uy_24h
+        description: >
+          pm25_daily_mean > the Uruguay 24-h value of Decreto 135/021 art. 4, Tabla 2, applicable
+          from 2024-01-01 (seed air_quality_guidelines, guideline_id uy_dec135_2021_24h) on valid
+          days; NULL on days that are not valid. A flag on a daily value, not a compliance finding.
+      - name: exceeds_uy_24h_tolerance
+        description: >
+          pm25_daily_mean > the 24-h tolerance of the same table (seed guideline_id
+          uy_dec135_2021_24h_tolerance, 38 ug/m3, "no se podra exceder en 30 dias al ano") on valid
+          days; NULL on days that are not valid. Counting days against the 30-day allowance is not done here.
       - name: is_complete_year
         description: >
           True when the last hour_start of int_pm25_hourly (all stations) is at or after
@@ -302,6 +312,42 @@ unit_tests:
         - {station_name: "Tres Cruces", date: "2024-01-02", n_valid_hours: 0, pm25_daily_mean: null, is_valid_day: false, exceeds_who_24h: null}
         - {station_name: "Tres Cruces", date: "2024-01-03", n_valid_hours: 1, pm25_daily_mean: 20, is_valid_day: false, exceeds_who_24h: null}
 
+  - name: daily_uy_standard_boundaries
+    description: >
+      Uruguay Decree 135/021 flags are strictly greater: a valid day at 25.5 exceeds the 24-h
+      value (25) but not its tolerance (38); 25 exceeds neither; 38.5 exceeds both; 38 exceeds
+      the value but not the tolerance; a day with 17 valid hours is not valid, so both flags are NULL.
+    model: int_daily_by_threshold
+    given:
+      - input: ref('int_pm25_hourly')
+        format: sql
+        rows: |
+          select 'Tres Cruces' as station_name,
+                 timestamp '2024-01-01 00:00:00' + to_days(d::integer) + to_hours(h::integer) as hour_start,
+                 60 as n_valid_minutes,
+                 60 as expected_readings_per_hour,
+                 case d when 0 then 25.5 when 1 then 25.0 when 2 then 38.5 when 3 then 38.0 else 50.0 end
+                     as pm25_hour_mean
+          from range(0, 5) a(d), range(0, 24) b(h)
+          where d < 4 or h < 17
+      - input: ref('coverage_thresholds')
+        rows:
+          - {threshold_pct: 75}
+      - input: ref('air_quality_guidelines')
+        rows:
+          - {guideline_id: who_2021_24h, value_ugm3: 15}
+          - {guideline_id: who_2021_annual, value_ugm3: 5}
+          - {guideline_id: uy_dec135_2021_24h, value_ugm3: 25}
+          - {guideline_id: uy_dec135_2021_24h_tolerance, value_ugm3: 38}
+          - {guideline_id: uy_dec135_2021_annual, value_ugm3: 15}
+    expect:
+      rows:
+        - {date: "2024-01-01", is_valid_day: true, exceeds_uy_24h: true, exceeds_uy_24h_tolerance: false}
+        - {date: "2024-01-02", is_valid_day: true, exceeds_uy_24h: false, exceeds_uy_24h_tolerance: false}
+        - {date: "2024-01-03", is_valid_day: true, exceeds_uy_24h: true, exceeds_uy_24h_tolerance: true}
+        - {date: "2024-01-04", is_valid_day: true, exceeds_uy_24h: true, exceeds_uy_24h_tolerance: false}
+        - {date: "2024-01-05", is_valid_day: false, exceeds_uy_24h: null, exceeds_uy_24h_tolerance: null}
+
   - name: year_partial_flag
     description: >
       With the last data hour on 2026-12-05, 2024 and 2025 are complete years and 2026 is not.
@@ -332,5 +378,7 @@ unit_tests:
                case when d::date in (date '2024-12-30', date '2026-12-05') then 10.0 end as pm25_daily_mean,
                false as is_valid_day,
                null::boolean as exceeds_who_24h,
+               null::boolean as exceeds_uy_24h,
+               null::boolean as exceeds_uy_24h_tolerance,
                case year(d) when 2024 then true when 2025 then true when 2026 then false end as is_complete_year
         from range(timestamp '2024-12-30', timestamp '2026-12-06', interval 1 day) t(d)
