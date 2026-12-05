@@ -1,0 +1,21 @@
+project:
+  type: website
+  output-dir: _site
+
+website:
+  title: "Air quality in Montevideo"
+
+lang: en
+
+execute:
+  echo: false
+  warning: true
+
+format:
+  html:
+    theme: cosmo
+    toc: true
+    grid:
+      body-width: 960px
+    code-fold: true
+    code-tools: false

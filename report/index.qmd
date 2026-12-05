@@ -1,0 +1,456 @@
+---
+title: "How often does Montevideo's PM2.5 exceed the WHO guideline?"
+subtitle: "Days above the WHO 2021 24-hour guideline, by station, year and hour, from the Intendencia de Montevideo's open data"
+---
+
+```{python}
+#| label: setup
+import json
+import math
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path.cwd().parent))
+
+import pandas as pd
+import plotly.graph_objects as go
+from IPython.display import HTML, Markdown, display
+from plotly.subplots import make_subplots
+
+from _helpers import dbt_var, fmt_int, fmt_pct, query
+from aire.paths import MANIFEST_PATH
+
+# Chart chrome and colours (dataviz reference palette, light mode).
+INK = "#191919"
+INK_2 = "#666666"
+GRID = "#e7e7e7"
+AXIS = "#c2c2c2"
+SERIES = ["#257de0", "#f47230", "#00b894"]  # categorical slots 1-3, validated all-pairs
+SEQ = ["#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"]
+SEQ_SCALE = [[i / (len(SEQ) - 1), c] for i, c in enumerate(SEQ)]
+FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif'
+
+
+def style(fig: go.Figure, height: int = 380) -> go.Figure:
+    fig.update_layout(
+        template="plotly_white",
+        height=height,
+        font={"family": FONT, "color": INK, "size": 13},
+        margin={"l": 10, "r": 10, "t": 40, "b": 10},
+        hoverlabel={"font": {"family": FONT}},
+    )
+    fig.update_xaxes(gridcolor=GRID, linecolor=AXIS, tickfont={"color": INK_2})
+    fig.update_yaxes(gridcolor=GRID, linecolor=AXIS, tickfont={"color": INK_2})
+    return fig
+
+
+def table(df: pd.DataFrame) -> None:
+    display(HTML(df.to_html(index=False, classes="table table-sm", border=0, na_rep="")))
+
+
+def fmt_date(d: pd.Timestamp) -> str:
+    return f"{d.day} {d:%B %Y}"
+
+
+def fmt_ug(x: float) -> str:
+    return f"{x:.1f} µg/m³"
+
+
+def fmt_value(x: float) -> str:
+    return f"{x:g}"
+
+
+def md_link(text: str, url: str) -> Markdown:
+    return Markdown(f"[{text}]({url})")
+
+
+def join_and(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+guides = query("select * from air_quality_guidelines").set_index("guideline_id")
+WHO_24H = guides.loc["who_2021_24h", "value_ugm3"]
+WHO_ANNUAL = guides.loc["who_2021_annual", "value_ugm3"]
+UY_24H = guides.loc["uy_dec135_2021_24h", "value_ugm3"]
+UY_TOL = guides.loc["uy_dec135_2021_24h_tolerance", "value_ugm3"]
+UY_ANNUAL = guides.loc["uy_dec135_2021_annual", "value_ugm3"]
+WHO_URL = guides.loc["who_2021_24h", "source_url"]
+UY_URL = guides.loc["uy_dec135_2021_24h", "source_url"]
+
+station_year = query("select * from mart_station_year order by station_name, year")
+stations = query("select * from dim_stations order by station_name")
+quality = query("select * from mart_data_quality order by station_name")
+cadence = query("select * from station_cadence order by station_name")
+sens = query("select * from mart_exceedance_sensitivity order by station_name, year, threshold_pct")
+data_range = query("select min(date) as first, max(date) as last from mart_daily_station").iloc[0]
+FIRST_DATE = pd.Timestamp(data_range["first"])
+LAST_DATE = pd.Timestamp(data_range["last"])
+
+COMPLETE_YEARS = sorted(int(y) for y in station_year.loc[station_year["is_complete_year"], "year"].unique())
+PARTIAL_YEARS = sorted(int(y) for y in station_year.loc[~station_year["is_complete_year"], "year"].unique())
+
+valid_days_total = station_year.groupby("station_name")["n_valid_days"].sum()
+NO_DATA_STATIONS = sorted(valid_days_total[valid_days_total == 0].index)
+DATA_STATIONS = sorted(valid_days_total[valid_days_total > 0].index)
+COLOR = dict(zip(DATA_STATIONS, SERIES, strict=True))
+
+COVERAGE_PCT = dbt_var("coverage_pct")
+ANNUAL_MIN_PCT = dbt_var("annual_min_valid_days_pct")
+at_main = sens[sens["threshold_pct"] == COVERAGE_PCT]
+MIN_VALID_HOURS = int(at_main["min_valid_hours"].iloc[0])
+
+
+def year_label(year: int) -> str:
+    return str(year) if year in COMPLETE_YEARS else f"{year} (partial, to {fmt_date(LAST_DATE)})"
+```
+
+```{python}
+#| label: facts
+# Facts the text states, all read from the marts, seeds and manifest.
+sy = station_year.set_index(["station_name", "year"])
+st = stations.set_index("station_name")
+q = quality.set_index("station_name")
+manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+release_page = manifest["fallback_base_url"].rstrip("/").replace("/releases/download/", "/releases/tag/")
+
+# Stations whose readings stop before the end of the data range.
+ended = stations[(stations["station_name"].isin(DATA_STATIONS))
+                 & (pd.to_datetime(stations["last_measured_at"]).dt.normalize() < LAST_DATE)]
+
+
+def days_phrase(station: str, year: int) -> str:
+    r = sy.loc[(station, year)]
+    return f"{station} {fmt_int(r['n_exceedance_days'])} of {fmt_int(r['n_valid_days'])}"
+
+
+def year_sentence(year: int) -> str:
+    rows = station_year[(station_year["year"] == year) & (station_year["n_valid_days"] > 0)]
+    rows = rows.sort_values("n_exceedance_days", ascending=False)
+    return join_and([days_phrase(s, year) for s in rows["station_name"]])
+
+
+valid_annual = station_year[station_year["is_valid_annual_mean"]]
+n_valid_annual = len(valid_annual)
+n_above_who_annual = int(valid_annual["exceeds_who_annual"].sum())
+n_above_uy_annual = int(valid_annual["exceeds_uy_annual"].sum())
+annual_min = valid_annual["annual_mean"].min()
+annual_max = valid_annual["annual_mean"].max()
+```
+
+## Summary
+
+The Intendencia de Montevideo publishes PM2.5 readings taken every `{python} " or ".join([fmt_int(s) for s in sorted(cadence['reading_interval_seconds'].unique())])` seconds at `{python} len(stations)` stations; this snapshot covers `{python} fmt_date(FIRST_DATE)` to `{python} fmt_date(LAST_DATE)`. `{python} join_and(NO_DATA_STATIONS)` has no valid day at all, so the answer rests on `{python} join_and(DATA_STATIONS)`.
+
+- **`{python} COMPLETE_YEARS[0]`**: valid days with a daily mean above the WHO 24-hour guideline (`{python} fmt_value(WHO_24H)` µg/m³) were `{python} year_sentence(COMPLETE_YEARS[0])`.
+- **`{python} COMPLETE_YEARS[1]`**: `{python} year_sentence(COMPLETE_YEARS[1])`. The data for `{python} join_and(list(ended["station_name"]))` ends on `{python} join_and([fmt_date(pd.Timestamp(d)) for d in ended["last_measured_at"]])`, so its `{python} COMPLETE_YEARS[1]` count covers only part of the year.
+- `{python} n_above_who_annual` of the `{python} n_valid_annual` valid annual means (`{python} fmt_ug(annual_min)` to `{python} fmt_ug(annual_max)`) are above the WHO annual guideline of `{python} fmt_value(WHO_ANNUAL)` µg/m³; `{python} n_above_uy_annual` of them `{python} "is" if n_above_uy_annual == 1 else "are"` above Uruguay's annual value of `{python} fmt_value(UY_ANNUAL)` µg/m³ (Decreto 135/021).
+- **`{python} PARTIAL_YEARS[0]` is partial** (data to `{python} fmt_date(LAST_DATE)`) and is never compared with complete years: so far `{python} year_sentence(PARTIAL_YEARS[0])`.
+
+Counts are "exceedance days of valid days". A day is valid when at least `{python} MIN_VALID_HOURS` of its 24 hours have enough readings; days without enough data count neither way.
+
+## Data quality
+
+**Coverage.** Share of hours in each month with enough readings to be valid. Light to dark blue: 0 % to 100 %.
+
+```{python}
+#| label: coverage-heatmap
+cov = query("select station_name, month, pct_valid_hours from mart_station_month_coverage")
+cov_pivot = cov.pivot(index="station_name", columns="month", values="pct_valid_hours").sort_index(ascending=False)
+fig = go.Figure(go.Heatmap(
+    z=cov_pivot.values * 100,
+    x=pd.to_datetime(cov_pivot.columns),
+    y=cov_pivot.index,
+    zmin=0, zmax=100,
+    colorscale=SEQ_SCALE,
+    xgap=2, ygap=2,
+    colorbar={"title": {"text": "Valid hours (%)"}, "ticksuffix": "%", "thickness": 12},
+    hovertemplate="%{y}<br>%{x|%B %Y}<br>Valid hours: %{z:.1f}%<extra></extra>",
+))
+fig.update_xaxes(dtick="M3", tickformat="%b<br>%Y", tickangle=0, showgrid=False)
+fig.update_yaxes(showgrid=False)
+style(fig, height=300).show()
+```
+
+```{python}
+#| label: facts-quality
+no_data_text = join_and([
+    f"{s} has {fmt_int(q.loc[s, 'n_raw_rows'])} rows, all with an empty value "
+    f"({fmt_int(q.loc[s, 'n_missing'])} missing), between {fmt_date(pd.Timestamp(st.loc[s, 'first_measured_at']))} "
+    f"and {fmt_date(pd.Timestamp(st.loc[s, 'last_measured_at']))}"
+    for s in NO_DATA_STATIONS
+])
+ended_text = join_and([
+    f"{r.station_name}'s data ends on {fmt_date(pd.Timestamp(r.last_measured_at))}"
+    for r in ended.itertuples()
+])
+cad = cadence.merge(at_main[["station_name", "min_valid_readings_per_hour"]].drop_duplicates(), on="station_name")
+cad["expected"] = 3600 // cad["reading_interval_seconds"]
+cadence_text = join_and([
+    f"{fmt_int(g['min_valid_readings_per_hour'].iloc[0])} of {fmt_int(g['expected'].iloc[0])} readings "
+    f"for stations reading every {fmt_int(sec)} s ({join_and(list(g['station_name']))})"
+    for sec, g in cad.groupby("reading_interval_seconds")
+])
+annual_required = {y: math.ceil((366 if pd.Timestamp(year=y, month=1, day=1).is_leap_year else 365) * ANNUAL_MIN_PCT / 100)
+                   for y in COMPLETE_YEARS}
+```
+
+`{python} no_data_text`, so it has 0 valid days and is left out of the counts below. `{python} ended_text`.
+
+```{python}
+#| label: quality-table
+qt = quality.copy()
+for c in qt.columns[1:]:
+    qt[c] = qt[c].map(fmt_int)
+qt.columns = ["Station", "Raw rows", "Empty value", "Not a number", "Out of range",
+              "Duplicate rows", "Minutes with conflicting duplicates", "Spike minutes removed",
+              "Valid minutes"]
+table(qt)
+```
+
+Rules applied (defined in the dbt project; values read from `dbt/dbt_project.yml` and the seeds):
+
+- **Time zone.** `fecha` is taken as local Uruguay time (America/Montevideo, UTC−3, no daylight saving since 2015). The source does not state a zone; this is an assumption.
+- **Range.** Readings outside [`{python} fmt_value(dbt_var("pm25_min_valid"))`, `{python} fmt_value(dbt_var("pm25_max_valid"))`] µg/m³ are discarded.
+- **Spikes.** A minute is dropped when it is above `{python} fmt_value(dbt_var("spike_min_value"))` µg/m³ and more than `{python} fmt_value(dbt_var("spike_ratio"))` times the median of its station-hour.
+- **Duplicates.** Several rows for the same station and minute are collapsed into one, the mean of their in-range values.
+- **Coverage.** An hour is valid with at least `{python} fmt_value(COVERAGE_PCT)` % of the readings expected for that station: `{python} cadence_text` (seed `station_cadence`). A day is valid with at least `{python} MIN_VALID_HOURS` valid hours. Source: EU Directive 2008/50/EC Annex XI A and Directive (EU) 2024/2881 Annex V C (75 % for hourly and daily values); US 40 CFR Part 50 Appendix N.
+- **Annual mean.** Valid only in a complete year with at least `{python} fmt_value(ANNUAL_MIN_PCT)` % valid days (`{python} join_and([f"{fmt_int(n)} in {y}" for y, n in annual_required.items()])`), cf. 40 CFR Part 50 Appendix N 4.1(b).
+- **Gaps are never filled.**
+
+## Days above the WHO 24-hour guideline
+
+Valid days whose mean is above `{python} fmt_value(WHO_24H)` µg/m³ (`{python} md_link("WHO 2021", WHO_URL)`). Bar labels show exceedance days of valid days. `{python} PARTIAL_YEARS[0]` is partial and shown on its own.
+
+```{python}
+#| label: exceedance-bars
+years = COMPLETE_YEARS + PARTIAL_YEARS
+fig = make_subplots(rows=1, cols=len(years), shared_yaxes=True, horizontal_spacing=0.04,
+                    subplot_titles=[str(y) if y in COMPLETE_YEARS else f"{y} (partial)" for y in years])
+for i, y in enumerate(years, start=1):
+    d = station_year[(station_year["year"] == y) & station_year["station_name"].isin(DATA_STATIONS)]
+    d = d[d["n_valid_days"] > 0]
+    fig.add_bar(
+        x=d["station_name"], y=d["n_exceedance_days"],
+        marker={"color": [COLOR[s] for s in d["station_name"]], "cornerradius": 4},
+        text=[f"{e} of {v}" for e, v in zip(d["n_exceedance_days"], d["n_valid_days"], strict=True)],
+        textposition="outside", textfont={"color": INK_2, "size": 12}, cliponaxis=False,
+        constraintext="none",
+        customdata=d[["n_valid_days", "pct_exceedance_of_valid_days"]],
+        hovertemplate="%{x}<br>Exceedance days: %{y}<br>Valid days: %{customdata[0]}"
+                      "<br>Share of valid days: %{customdata[1]:.1%}<extra></extra>",
+        showlegend=False, row=1, col=i,
+    )
+fig.update_layout(bargap=0.35)
+fig.update_yaxes(title_text="Days above the WHO guideline", row=1, col=1)
+fig.update_xaxes(showgrid=False)
+style(fig, height=420).show()
+```
+
+```{python}
+#| label: exceedance-table
+et = station_year[station_year["station_name"].isin(DATA_STATIONS)].copy()
+et = et.assign(
+    Year=et["year"].map(year_label),
+    Days=et["n_days"].map(fmt_int),
+    Valid=et["n_valid_days"].map(fmt_int),
+    ValidPct=et["pct_valid_days"].map(fmt_pct),
+    Exceed=et["n_exceedance_days"].map(fmt_int),
+    ExceedPct=et["pct_exceedance_of_valid_days"].map(lambda x: "" if pd.isna(x) else fmt_pct(x)),
+)[["station_name", "Year", "Days", "Valid", "ValidPct", "Exceed", "ExceedPct"]]
+et.columns = ["Station", "Year", "Days in range", "Valid days", "Valid share",
+              "Days above WHO 24 h", "Share of valid days"]
+table(et)
+```
+
+**How this differs from the WHO definition.** The WHO 2021 24-hour guideline is set as the 99th percentile of the daily means of a year, which allows about 3–4 days above it per year. This report counts the days above the value instead, so the counts can be read against that allowance but are not the WHO statistic itself.
+
+**Sensitivity to the coverage threshold.** The same counts with hours and days validated at each threshold of seed `coverage_thresholds`. Each cell is "exceedance days / valid days"; `{python} fmt_value(COVERAGE_PCT)` % is used everywhere else.
+
+```{python}
+#| label: sensitivity-table
+s = sens[sens["station_name"].isin(DATA_STATIONS)].copy()
+s["cell"] = s["n_exceedance_days"].map(fmt_int) + " / " + s["n_valid_days"].map(fmt_int)
+s["Year"] = s["year"].map(year_label)
+sp = s.pivot(index=["station_name", "year", "Year"], columns="threshold_pct", values="cell").reset_index()
+sp = sp.drop(columns="year")
+sp.columns = ["Station", "Year"] + [f"{c} % coverage" for c in sp.columns[2:]]
+table(sp)
+lo, hi = int(sens["threshold_pct"].min()), int(sens["threshold_pct"].max())
+wide = sens[sens["is_complete_year"]].pivot_table(index=["station_name", "year"], columns="threshold_pct", values="n_valid_days")
+drop = (wide[lo] - wide[hi]).idxmax()
+drop_n = int(wide.loc[drop, lo] - wide.loc[drop, hi])
+```
+
+Among complete years, the threshold matters most for `{python} drop[0]` in `{python} int(drop[1])`: `{python} fmt_int(drop_n)` fewer valid days at `{python} hi` % than at `{python} lo` %.
+
+**Uruguay's 24-hour value.** Decreto 135/021, art. 4, Tabla 2 (`{python} md_link("PDF", UY_URL)`), applicable from 1 January 2024, sets `{python} fmt_value(UY_24H)` µg/m³ for the 24-hour PM2.5 mean, with a column "Tolerancia (No se podrá exceder)" that reads "`{python} fmt_value(UY_TOL)`µg/m³ en 30 días al año". The table below counts valid days above `{python} fmt_value(UY_24H)` µg/m³ and valid days above `{python} fmt_value(UY_TOL)` µg/m³. These are counts of daily values only: the legal meaning of the tolerance column is not interpreted here, and nothing in this report is a statement about compliance.
+
+```{python}
+#| label: uy-24h-table
+uy = query(f"""
+    select station_name, year,
+           count(*) filter (where is_valid_day) as n_valid_days,
+           count(*) filter (where exceeds_uy_24h) as n_uy,
+           count(*) filter (where exceeds_uy_24h_tolerance) as n_uy_tol
+    from mart_daily_station
+    where station_name in ({", ".join("'" + s.replace("'", "''") + "'" for s in DATA_STATIONS)})
+    group by station_name, year
+    having count(*) filter (where is_valid_day) > 0
+    order by station_name, year
+""")
+uy["year"] = uy["year"].map(year_label)
+for c in ["n_valid_days", "n_uy", "n_uy_tol"]:
+    uy[c] = uy[c].map(fmt_int)
+uy.columns = ["Station", "Year", "Valid days", f"Valid days above {fmt_value(UY_24H)} µg/m³",
+              f"Valid days above {fmt_value(UY_TOL)} µg/m³"]
+table(uy)
+```
+
+## Annual mean vs the WHO annual guideline
+
+Annual mean of the valid daily means, against the WHO annual guideline (`{python} fmt_value(WHO_ANNUAL)` µg/m³) and Uruguay's annual value (`{python} fmt_value(UY_ANNUAL)` µg/m³). Only valid annual means are drawn; the table shows all.
+
+```{python}
+#| label: annual-bars
+fig = make_subplots(rows=1, cols=len(COMPLETE_YEARS), shared_yaxes=True, horizontal_spacing=0.04,
+                    subplot_titles=[str(y) for y in COMPLETE_YEARS])
+for i, y in enumerate(COMPLETE_YEARS, start=1):
+    d = valid_annual[valid_annual["year"] == y]
+    fig.add_bar(
+        x=d["station_name"], y=d["annual_mean"],
+        marker={"color": [COLOR[s] for s in d["station_name"]], "cornerradius": 4},
+        text=d["annual_mean"].map(lambda v: f"{v:.1f}"), textposition="outside",
+        textfont={"color": INK_2, "size": 12}, cliponaxis=False, constraintext="none",
+        customdata=d[["n_valid_days"]],
+        hovertemplate="%{x}<br>Annual mean: %{y:.1f} µg/m³<br>Valid days: %{customdata[0]}<extra></extra>",
+        showlegend=False, row=1, col=i,
+    )
+for value, label in [(WHO_ANNUAL, "WHO annual"), (UY_ANNUAL, "Uruguay annual")]:
+    fig.add_hline(y=value, line={"color": INK_2, "width": 1.5, "dash": "dash"}, layer="below")
+    fig.add_annotation(text=f"{label} {fmt_value(value)}", x=1, xref="paper", xanchor="left",
+                       y=value, yref="y", showarrow=False, font={"color": INK_2, "size": 12})
+fig.update_layout(bargap=0.35)
+y_top = 1.2 * max(UY_ANNUAL, WHO_ANNUAL, valid_annual["annual_mean"].max())
+fig.update_yaxes(title_text="Annual mean (µg/m³)", row=1, col=1)
+fig.update_yaxes(range=[0, y_top])
+fig.update_xaxes(showgrid=False)
+style(fig, height=400).update_layout(margin={"r": 130}).show()
+```
+
+```{python}
+#| label: annual-table
+def yes_no(x: object) -> str:
+    return "" if pd.isna(x) else ("yes" if x else "no")
+
+
+at = station_year[station_year["station_name"].isin(DATA_STATIONS)].copy()
+at = at.assign(
+    Year=at["year"].map(year_label),
+    Mean=at["annual_mean"].map(lambda v: "" if pd.isna(v) else f"{v:.1f}"),
+    Valid=at["n_valid_days"].map(fmt_int),
+    IsValid=at["is_valid_annual_mean"].map(yes_no),
+    Who=at["exceeds_who_annual"].map(yes_no),
+    Uy=at["exceeds_uy_annual"].map(yes_no),
+)[["station_name", "Year", "Mean", "Valid", "IsValid", "Who", "Uy"]]
+at.columns = ["Station", "Year", "Annual mean (µg/m³)", "Valid days", "Valid annual mean",
+              f"Above WHO {fmt_value(WHO_ANNUAL)}", f"Above Uruguay {fmt_value(UY_ANNUAL)}"]
+table(at)
+```
+
+An annual mean is valid only in a complete year with enough valid days, so `{python} PARTIAL_YEARS[0]` and `{python} join_and([f"{r.station_name} {r.year}" for r in station_year[station_year["is_complete_year"] & ~station_year["is_valid_annual_mean"] & (station_year["n_valid_days"] > 0)].itertuples()])` have no valid annual mean; their means are shown for reference only. The comparison flags are blank when the mean is not valid.
+
+## Station map
+
+Colour: share of valid days above the WHO 24-hour guideline over `{python} join_and([str(y) for y in COMPLETE_YEARS])`. Dark grey: no valid days.
+
+```{python}
+#| label: station-map
+complete = station_year[station_year["is_complete_year"]]
+agg = complete.groupby("station_name")[["n_valid_days", "n_exceedance_days"]].sum().reset_index()
+m = stations.merge(agg, on="station_name")
+m["share"] = m["n_exceedance_days"] / m["n_valid_days"].where(m["n_valid_days"] > 0)
+has = m[m["share"].notna()]
+none = m[m["share"].isna()]
+fig = go.Figure()
+fig.add_trace(go.Scattermap(
+    lat=has["latitude"], lon=has["longitude"], mode="markers+text",
+    text=has["station_name"], textposition="top right", textfont={"color": INK, "size": 13},
+    marker={"size": 20, "color": has["share"] * 100, "colorscale": SEQ_SCALE,
+            "cmin": 0, "cmax": 100 * has["share"].max(),
+            "colorbar": {"title": {"text": "Days above (%)"}, "ticksuffix": "%", "thickness": 12}},
+    customdata=has[["n_exceedance_days", "n_valid_days"]],
+    hovertemplate="%{text}<br>%{customdata[0]} of %{customdata[1]} valid days above the guideline"
+                  "<br>%{marker.color:.1f}%<extra></extra>",
+    showlegend=False,
+))
+fig.add_trace(go.Scattermap(
+    lat=none["latitude"], lon=none["longitude"], mode="markers+text",
+    text=none["station_name"] + " (no valid days)", textposition="top right",
+    textfont={"color": INK, "size": 13},
+    marker={"size": 16, "color": INK_2},
+    hovertemplate="%{text}<br>No valid days<extra></extra>", showlegend=False,
+))
+fig.update_layout(
+    map={"style": "open-street-map", "zoom": 10.5,
+         "center": {"lat": (stations["latitude"].min() + stations["latitude"].max()) / 2,
+                    "lon": (stations["longitude"].min() + stations["longitude"].max()) / 2}},
+)
+style(fig, height=520).show()
+```
+
+## Hour-of-day and day-of-week patterns
+
+Mean PM2.5 of the valid hours by hour of day and weekday, `{python} join_and([str(y) for y in COMPLETE_YEARS])` only (local time, UTC−3). One shared colour scale.
+
+```{python}
+#| label: hourly-heatmap
+prof = query("""
+    select station_name, day_of_week, hour_of_day,
+           sum(pm25_mean * n_valid_hours) / sum(n_valid_hours) as pm25_mean,
+           sum(n_valid_hours) as n_valid_hours
+    from mart_hourly_profile
+    where is_complete_year
+    group by all
+""")
+DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+prof_st = sorted(prof["station_name"].unique())
+fig = make_subplots(rows=1, cols=len(prof_st), shared_yaxes=True, horizontal_spacing=0.03,
+                    subplot_titles=prof_st)
+for i, s in enumerate(prof_st, start=1):
+    p = prof[prof["station_name"] == s].pivot(index="day_of_week", columns="hour_of_day", values="pm25_mean")
+    fig.add_trace(go.Heatmap(
+        z=p.values, x=list(p.columns), y=[DAYS[d - 1] for d in p.index], coloraxis="coloraxis",
+        xgap=1, ygap=1,
+        hovertemplate=f"{s}<br>%{{y}} %{{x}}:00<br>Mean: %{{z:.1f}} µg/m³<extra></extra>",
+    ), row=1, col=i)
+fig.update_layout(coloraxis={"colorscale": SEQ_SCALE,
+                             "colorbar": {"title": {"text": "µg/m³"}, "thickness": 12}})
+fig.update_yaxes(autorange="reversed", showgrid=False)
+fig.update_xaxes(showgrid=False, tickvals=[0, 6, 12, 18, 23], title_text="Hour")
+style(fig, height=330).show()
+
+by_hour = prof.groupby(["station_name", "hour_of_day"]).apply(
+    lambda g: (g["pm25_mean"] * g["n_valid_hours"]).sum() / g["n_valid_hours"].sum(), include_groups=False
+).rename("pm25").reset_index()
+peaks = by_hour.loc[by_hour.groupby("station_name")["pm25"].idxmax()]
+lows = by_hour.loc[by_hour.groupby("station_name")["pm25"].idxmin()]
+peak_text = join_and([
+    f"{r.station_name} at {r.hour_of_day:02d}:00 ({r.pm25:.1f} µg/m³, lowest at "
+    f"{lows.set_index('station_name').loc[r.station_name, 'hour_of_day']:02d}:00)"
+    for r in peaks.itertuples()
+])
+```
+
+Averaged over all weekdays, the highest hourly mean is at `{python} peak_text`. Possible explanations, such as evening traffic or residential heating, are **hypotheses**: this report does not test them.
+
+## Limitations and source
+
+- **Snapshot.** Data downloaded with cutoff `{python} manifest["cutoff"]` (`data/manifest.json`, which lists each file with its SHA-256). If a catalogue file is unavailable or no longer matches its checksum, the pipeline downloads the same file from a copy in this project's `{python} md_link("GitHub Release", release_page)`.
+- **Partial year.** `{python} PARTIAL_YEARS[0]` ends on `{python} fmt_date(LAST_DATE)` and is not compared with complete years.
+- **Station gaps.** `{python} no_data_text`. `{python} ended_text`.
+- **Time zone.** Timestamps are assumed to be local Uruguay time (UTC−3); the source does not say.
+- **WHO definition.** The WHO 24-hour guideline is a 99th percentile (about 3–4 days above it per year); this report counts days above the value.
+- **Uruguay.** Counts against Decreto 135/021 are counts of daily and annual values; the legal meaning of its tolerance column is not interpreted, and no statement about compliance is made.
+- **No health conclusions.** The report describes measured concentrations only.
+
+**Source and attribution.** Data: Intendencia de Montevideo, "[Datos por estación PM 2.5](https://catalogodatos.gub.uy/dataset/intendencia-montevideo-datos-por-estacion-pm-2-5)", published in the Catálogo Nacional de Datos Abiertos under the Licencia de Datos Abiertos de Uruguay. Guideline values: `{python} md_link("WHO global air quality guidelines (2021)", WHO_URL)`; `{python} md_link("Decreto N° 135/021", UY_URL)`, art. 4, Tabla 2.
