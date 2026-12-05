@@ -6,6 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from dbt.adapters.factory import cleanup_connections
 from dbt.cli.main import dbtRunner
 
 from aire.download import Fetcher, ensure_file, http_fetch
@@ -39,6 +40,9 @@ def run_dbt(db_path: Path, args: list[str]) -> None:
     result = dbtRunner().invoke(
         [*args, "--project-dir", str(DBT_DIR), "--profiles-dir", str(DBT_DIR)]
     )
+    # dbt keeps its DuckDB connection open in this process, which would block Quarto
+    # (a separate process) from opening the same file.
+    cleanup_connections()
     if not result.success:
         msg = f"dbt {' '.join(args)} failed"
         raise RuntimeError(msg)
