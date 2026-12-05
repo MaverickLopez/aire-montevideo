@@ -5,7 +5,7 @@ requires-python = ">=3.14"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
+pythonpath = ["."]
 
 [tool.ruff]
 line-length = 100
@@ -23,8 +23,7 @@ max-complexity = 10
 [tool.mypy]
 strict = true
 python_version = "3.14"
-files = ["src"]
-mypy_path = "src"
+files = ["aire"]
 
 # dbt does not ship type information.
 [[tool.mypy.overrides]]

@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-REPO_ROOT: Path = Path(__file__).resolve().parents[2]
+REPO_ROOT: Path = Path(__file__).resolve().parents[1]
 DATA_DIR: Path = REPO_ROOT / "data"
 RAW_DIR: Path = DATA_DIR / "raw"
 DB_PATH: Path = DATA_DIR / "aire.duckdb"
