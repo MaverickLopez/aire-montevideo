@@ -99,7 +99,7 @@ dbt docs serve --project-dir dbt --profiles-dir dbt
 | `data/sample/` | Small versioned sample used by CI |
 | `data/raw/`, `data/*.duckdb` | Downloaded and generated; not versioned |
 | `tests/` | pytest tests for the Python package and report helpers |
-| `docs/` | Notes on the source data |
+| `docs/` | Notes on the source data (`data-profile.md`) and the design spec and implementation plan under `docs/superpowers/` (written in Spanish) |
 
 ## Data attribution
 
